@@ -12,6 +12,8 @@
  */
 import dotenv from "dotenv";
 dotenv.config();
+// demo logins all use the demo password (refused everywhere in the live app)
+process.env.ALLOW_DEMO_PASSWORD = "1";
 
 import mongoose from "mongoose";
 import { useReliableDnsForSrv } from "./dns-fix";

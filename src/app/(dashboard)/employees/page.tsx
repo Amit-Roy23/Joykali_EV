@@ -7,6 +7,7 @@ import { Users, PlusCircle, Search, GitBranch, Eye, Shield } from "lucide-react"
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
+import { Notice } from "@/components/workflow";
 import { Avatar, EmptyState, PageHeader, RoleBadge, Skeleton, ROLE_SOLID, ROLE_SHORT } from "@/components/ui/kit";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
@@ -33,6 +34,9 @@ export default function EmployeesListPage() {
     reportsTo: "",
     designation: "Field Sales Executive",
     joiningDate: new Date().toISOString().split("T")[0],
+    password: "",
+    confirmPassword: "",
+    mustChangePassword: true,
     salary: {
       basic: 18000,
       hra: 6000,
@@ -81,26 +85,39 @@ export default function EmployeesListPage() {
       });
   }, [role]);
 
+  const [formError, setFormError] = useState<string | null>(null);
+  const [created, setCreated] = useState<string | null>(null);
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    if (form.password !== form.confirmPassword) {
+      setFormError("The two passwords do not match");
+      return;
+    }
     setSubmitting(true);
     try {
+      const { confirmPassword, ...body } = form;
+      void confirmPassword;
       const res = await fetch("/api/employees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        alert(data.error || "Failed to onboard employee");
+        setFormError(data.error || "Failed to add the employee");
         setSubmitting(false);
         return;
       }
       setIsModalOpen(false);
       setSubmitting(false);
+      setCreated(
+        `${form.name} added. Login: ${form.email} with the password you set${form.mustChangePassword ? " — they will be asked to choose their own at the first sign-in" : ""}.`
+      );
+      setForm((f) => ({ ...f, name: "", email: "", phone: "", password: "", confirmPassword: "" }));
       fetchEmployees();
     } catch (err: any) {
-      alert(err.message);
+      setFormError(err.message);
       setSubmitting(false);
     }
   };
@@ -133,7 +150,7 @@ export default function EmployeesListPage() {
               </Button>
             </Link>
             {can("employee.manage") && (
-              <Button size="sm" onClick={() => setIsModalOpen(true)}>
+              <Button size="sm" onClick={() => (setFormError(null), setCreated(null), setIsModalOpen(true))}>
                 <PlusCircle className="h-4 w-4" /> Add employee
               </Button>
             )}
@@ -141,6 +158,11 @@ export default function EmployeesListPage() {
         }
       />
 
+      {created && (
+        <Notice tone="success" className="mb-4">
+          {created}
+        </Notice>
+      )}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <form
           className="relative flex-1"
@@ -393,6 +415,26 @@ export default function EmployeesListPage() {
             </div>
           </div>
 
+          {/* Login */}
+          <div className="space-y-3 rounded-lg border border-brand-100 bg-brand-50/50 p-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-brand-900">Login</p>
+            <p className="text-xs text-slate-600">They sign in with the email above and this password.</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label>Password *</Label>
+                <Input id="emp-password" type="password" autoComplete="new-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="mt-1" />
+              </div>
+              <div>
+                <Label>Password again *</Label>
+                <Input id="emp-password2" type="password" autoComplete="new-password" required value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} className="mt-1" />
+              </div>
+            </div>
+            <p className={`text-xs ${form.password && (form.password.length < 8 || !/[A-Za-z]/.test(form.password) || !/\d/.test(form.password)) ? "text-rose-600" : "text-slate-500"}`}>At least 8 characters, with letters and numbers.</p>
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input type="checkbox" checked={form.mustChangePassword} onChange={(e) => setForm({ ...form, mustChangePassword: e.target.checked })} /> Ask them to choose their own password at the first sign-in
+            </label>
+          </div>
+
           {/* Salary Structure Section */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
             <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">
@@ -534,6 +576,7 @@ export default function EmployeesListPage() {
             </div>
           </div>
 
+          {formError && <Notice>{formError}</Notice>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel

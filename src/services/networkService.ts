@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { passwordProblem } from "@/lib/passwordRules";
 import { resolveRecruiter, recalcRecruitment } from "./incentiveService";
 import { JWTPayload, isPartnerRole } from "@/types";
 import { Dealer } from "@/models/Dealer";
@@ -333,6 +334,8 @@ export async function createPartner(input: PartnerInput, user: JWTPayload) {
     }
     let login = null;
     if (input.login?.password) {
+      const pwIssue = passwordProblem(input.login.password, 8);
+      if (pwIssue) throw new NetworkError(`Login password: ${pwIssue}`);
       const [u] = await User.create(
         [
           {

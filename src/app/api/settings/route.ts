@@ -44,6 +44,19 @@ export async function PUT(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const body = await req.json();
+    // Never settable from here: the first-run setup state and system fields.
+    for (const k of ["_id", "__v", "createdAt", "updatedAt", "updatedBy", "setupCompletedAt", "setupByName", "sessionsValidAfter"]) delete body[k];
+    if (body.gstin !== undefined && body.gstin !== "") {
+      body.gstin = String(body.gstin).toUpperCase().trim();
+      if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(body.gstin)) return errorResponse("GSTIN does not look right (15 characters, e.g. 19ABCDE1234F1Z5)", 400);
+      body.stateCode = body.gstin.slice(0, 2); // the GST state code is the first two GSTIN digits
+    }
+    if (body.pan !== undefined && body.pan !== "") {
+      body.pan = String(body.pan).toUpperCase().trim();
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(body.pan)) return errorResponse("PAN does not look right (e.g. ABCDE1234F)", 400);
+    }
+    if (body.pincode !== undefined && body.pincode !== "" && !/^\d{6}$/.test(String(body.pincode))) return errorResponse("PIN code must be 6 digits", 400);
+    if (body.companyName !== undefined && !String(body.companyName).trim()) return errorResponse("Company name cannot be empty", 400);
 
     const setting = await Setting.findOneAndUpdate(
       {},
@@ -64,7 +77,7 @@ export async function PUT(req: NextRequest) {
 
     return jsonResponse(setting);
   } catch (error: any) {
-    return errorResponse(error.message || "Failed to update settings", 500);
+    return errorResponse(error.message || "Failed to update settings", error.status || 500);
   }
 }
 

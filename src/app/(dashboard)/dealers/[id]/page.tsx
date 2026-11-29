@@ -4,6 +4,7 @@ import { CreditPanel } from "@/components/party";
 import { DepositPanel, KycPanel } from "@/components/network";
 import { RecruiterSelect } from "@/components/recruiterSelect";
 import { PartyEditButton } from "@/components/crud";
+import { PortalLogins } from "@/components/partnerLogins";
 
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
@@ -160,6 +161,7 @@ export default function DealerDetailPage({
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <KycPanel partyType="DEALER" partyId={String(dealer._id)} canUpload={can("dealer.manage") || can("kyc.verify")} />
         <DepositPanel partyType="DEALER" partyId={String(dealer._id)} canRecord={can("ledger.manage") && !dealer.parentDistributor && !dealer.parentDealer} />
+        <PortalLogins type="dealer" partyId={String(dealer._id)} partyName={dealer.name} phone={dealer.phone} canManage={can("dealer.manage")} />
       </div>
 
       {/* Vehicles In Stock at Dealer */}
