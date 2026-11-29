@@ -1,4 +1,6 @@
 "use client";
+import { DeleteButton } from "@/components/crud";
+import { useSession } from "@/components/layout/session";
 
 import { ROLE_SHORT } from "@/components/ui/kit";
 import { ApprovalPanel } from "@/components/workflow";
@@ -26,6 +28,7 @@ export default function SchemeDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { can } = useSession();
   const { id } = use(params);
   const [scheme, setScheme] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +58,9 @@ export default function SchemeDetailPage({
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold text-slate-900">{scheme.name}</h1>
             <StatusBadge status={scheme.status} />
+            {["DRAFT", "REJECTED"].includes(scheme.status) && can("scheme.create") && (
+              <DeleteButton kind="scheme" id={String(scheme._id)} name={scheme.name} onDeleted={() => (window.location.href = "/schemes")} />
+            )}
           </div>
           <p className="text-xs text-slate-500">
             Valid: {new Date(scheme.validFrom).toLocaleDateString("en-IN")} —{" "}

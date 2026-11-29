@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { History, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { DeleteButton } from "@/components/crud";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice, rupees } from "@/components/workflow";
 import { WarehousePicker } from "@/components/warehousePicker";
@@ -241,7 +242,12 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
         </div>
       )}
       {err && <Notice className="mt-3">{err}</Notice>}
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {editing && (
+          <span className="mr-auto">
+            <DeleteButton kind="item" id={item._id} name={item.name} onDeleted={onSaved} />
+          </span>
+        )}
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>

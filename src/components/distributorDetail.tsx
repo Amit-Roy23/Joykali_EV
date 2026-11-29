@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
 import { DataRow, PageHeader, PageSkeleton } from "@/components/ui/kit";
+import { PartyEditButton } from "@/components/crud";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees } from "@/components/workflow";
@@ -45,6 +46,7 @@ export function DistributorDetail({ id, portal = false }: { id: string; portal?:
         actions={
           <>
             <StatusBadge status={d.status} />
+            {!portal && can("distributor.manage") && <PartyEditButton type="distributor" party={d} onSaved={load} onDeleted={() => (window.location.href = "/distributors")} />}
             {(portal || can("order.create")) && (
               <Link href={portal ? "/orders/new" : `/orders/new?partyType=DISTRIBUTOR&partyId=${d._id}`}>
                 <Button size="sm">

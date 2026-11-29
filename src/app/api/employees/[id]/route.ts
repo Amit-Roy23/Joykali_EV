@@ -157,7 +157,19 @@ export async function PUT(
 
       // 2. Update basic fields
       if (body.name) existingUser.name = body.name.trim();
-      if (body.phone) existingUser.phone = body.phone.trim();
+      if (body.phone) {
+        const ph = String(body.phone).replace(/\D/g, "").slice(-10);
+        if (!/^[6-9]\d{9}$/.test(ph)) throw Object.assign(new Error("Phone must be a 10-digit mobile number"), { status: 400 });
+        existingUser.phone = ph;
+      }
+      if (body.email && String(body.email).trim().toLowerCase() !== existingUser.email) {
+        const em = String(body.email).trim().toLowerCase();
+        if (!/^\S+@\S+\.\S+$/.test(em)) throw Object.assign(new Error("Email is not valid"), { status: 400 });
+        if (await User.exists({ email: em, _id: { $ne: existingUser._id } })) throw Object.assign(new Error("Another login already uses this email"), { status: 409 });
+        existingUser.email = em;
+      }
+      if (body.status && !["ACTIVE", "INACTIVE"].includes(body.status)) throw Object.assign(new Error("Invalid status"), { status: 400 });
+      if (body.status === "INACTIVE" && String(existingUser._id) === auth.user.userId) throw Object.assign(new Error("You cannot deactivate your own login"), { status: 400 });
       if (body.designation) existingUser.designation = body.designation.trim();
 
       // Post change (promotion / transfer): the new post sets the access level and designation.

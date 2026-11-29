@@ -9,6 +9,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
+import { EditButton } from "@/components/crud";
 import { PageHeader, PageSkeleton, StatCard } from "@/components/ui/kit";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
@@ -87,6 +88,23 @@ export default function OutletDetail() {
         description={`${d.outlet.address}, ${d.outlet.city}${d.outlet.phone ? ` · ${d.outlet.phone}` : ""}`}
         actions={
           <>
+            {can("outlet.manage") && (
+              <EditButton
+                title={`Edit ${d.outlet.name}`}
+                url={`/api/outlets/${d.outlet._id}`}
+                initial={{ name: d.outlet.name, address: d.outlet.address, city: d.outlet.city, pincode: d.outlet.pincode || "", phone: d.outlet.phone || "", status: d.outlet.status || "ACTIVE" }}
+                fields={[
+                  { key: "name", label: "Name" },
+                  { key: "phone", label: "Phone" },
+                  { key: "address", label: "Address" },
+                  { key: "city", label: "City" },
+                  { key: "pincode", label: "PIN code" },
+                  { key: "status", label: "Status", type: "select", options: [["ACTIVE", "Open"], ["INACTIVE", "Closed"]] },
+                ]}
+                onSaved={load}
+                del={{ kind: "outlet", id: d.outlet._id, name: d.outlet.name, onDeleted: () => (window.location.href = "/outlets") }}
+              />
+            )}
             {can("outlet.manage") && (
               <Button size="sm" onClick={() => openSend("TO_OUTLET")}>
                 <Send className="h-4 w-4" /> Send stock

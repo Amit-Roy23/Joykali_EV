@@ -1,3 +1,4 @@
+import { User } from "@/models/User";
 import { NextRequest } from "next/server";
 import { creditSummary } from "@/services/creditService";
 import { ChannelOrder } from "@/models/ChannelOrder";
@@ -97,6 +98,7 @@ export async function PUT(
     if (body.city) dealer.city = body.city.trim();
     if (body.state) dealer.state = body.state.trim();
     if (body.gstin) {
+      if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(body.gstin.toUpperCase().trim())) return errorResponse("GSTIN does not look right (15 characters)", 400);
       dealer.gstin = body.gstin.toUpperCase().trim();
       dealer.stateCode = dealer.gstin.slice(0, 2); // GST state code = first two GSTIN digits
     }
@@ -104,7 +106,10 @@ export async function PUT(
     if (body.creditDays !== undefined || body.creditLimit !== undefined) {
       return errorResponse("Credit terms change only through an approved credit request", 400);
     }
-    if (body.status) dealer.status = body.status;
+    if (body.status) {
+      if (!["PENDING", "ACTIVE", "INACTIVE"].includes(body.status)) return errorResponse("Invalid status", 400);
+      dealer.status = body.status;
+    }
     if (body.assignedASM !== undefined) {
       dealer.assignedASM = body.assignedASM ? new mongoose.Types.ObjectId(body.assignedASM) : null;
     }
@@ -113,6 +118,8 @@ export async function PUT(
     dealer.updatedBy = new mongoose.Types.ObjectId(auth.user.userId);
 
     await dealer.save();
+    // Deactivating a dealer also blocks its portal logins (and reactivating opens them again).
+    if (body.status === "INACTIVE") await User.updateMany({ dealer: dealer._id }, { $set: { status: "INACTIVE" } });
     // Appointment credit or status changed: re-run the recruitment incentive for old and new recruiter.
     if (body.recruitedBy !== undefined || body.status) {
       await recalcRecruitment([prevRecruiter, dealer.recruitedBy], dealer.onboardingDate);

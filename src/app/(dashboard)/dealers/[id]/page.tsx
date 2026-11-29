@@ -3,6 +3,7 @@ import { useSession } from "@/components/layout/session";
 import { CreditPanel } from "@/components/party";
 import { DepositPanel, KycPanel } from "@/components/network";
 import { RecruiterSelect } from "@/components/recruiterSelect";
+import { PartyEditButton } from "@/components/crud";
 
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
@@ -24,7 +25,7 @@ export default function DealerDetailPage({
   const [loading, setLoading] = useState(true);
   const [recruiter, setRecruiter] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = React.useCallback(() => {
     fetch(`/api/dealers/${id}`)
       .then((res) => res.json())
       .then((res) => {
@@ -32,6 +33,7 @@ export default function DealerDetailPage({
         setLoading(false);
       });
   }, [id]);
+  useEffect(load, [load]);
 
   if (loading) {
     return <div className="p-8 text-center text-slate-500">Loading dealer profile...</div>;
@@ -55,6 +57,7 @@ export default function DealerDetailPage({
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold text-slate-900">{dealer.name}</h1>
             <StatusBadge status={dealer.status} />
+            {can("dealer.manage") && <PartyEditButton type="dealer" party={dealer} onSaved={load} onDeleted={() => (window.location.href = "/dealers")} />}
           </div>
           <p className="text-xs text-slate-500">
             Dealer Code: <span className="font-mono font-bold">{dealer.dealerCode}</span> • Owner:{" "}

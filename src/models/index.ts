@@ -49,3 +49,6 @@ export * from "./Notification";
 export * from "./PaymentAdvice";
 export * from "./Post";
 export * from "./Item";
+export * from "./TerritoryAssignment";
+export * from "./PayoutPlan";
+export * from "./NoDues";

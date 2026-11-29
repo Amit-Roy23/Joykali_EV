@@ -10,11 +10,12 @@ import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
 import { api, Notice } from "@/components/workflow";
 import { TerritoryTabs } from "@/components/territoryPanel";
+import { EditButton } from "@/components/crud";
 
 const KIND_LABEL: Record<string, string> = { ZONE: "Zone", DISTRICT: "District", AREA: "Area" };
 const CHILD: Record<string, string> = { ZONE: "DISTRICT", DISTRICT: "AREA" };
 
-function TNode({ t, depth, onAdd, canEdit }: { t: any; depth: number; onAdd: (kind: string, parent: any) => void; canEdit: boolean }) {
+function TNode({ t, depth, onAdd, canEdit, reload }: { t: any; depth: number; onAdd: (kind: string, parent: any) => void; canEdit: boolean; reload: () => void }) {
   return (
     <li>
       <div className="flex flex-wrap items-start gap-2 border-b border-slate-100 py-2.5 pr-3" style={{ paddingLeft: 16 + depth * 22 }}>
@@ -46,11 +47,32 @@ function TNode({ t, depth, onAdd, canEdit }: { t: any; depth: number; onAdd: (ki
             <PlusCircle className="h-3.5 w-3.5" /> {KIND_LABEL[CHILD[t.kind]]}
           </Button>
         )}
+        {canEdit && (
+          <EditButton
+            iconOnly
+            title={`Edit ${KIND_LABEL[t.kind].toLowerCase()} ${t.name}`}
+            url={`/api/territories/${t._id}`}
+            initial={{ name: t.name, code: t.code, ...(t.kind === "ZONE" ? { state: t.state } : {}) }}
+            fields={[{ key: "name", label: "Name" }, { key: "code", label: "Code", upper: true }, ...(t.kind === "ZONE" ? [{ key: "state", label: "State" }] : [])]}
+            note="Partners and staff stay linked; only the name and code change."
+            onSaved={reload}
+            del={{
+              kind: "territory",
+              id: t._id,
+              name: `${KIND_LABEL[t.kind]} ${t.name}`,
+              onDeleted: reload,
+              onDeactivate: async () => {
+                await api(`/api/territories/${t._id}`, { method: "PUT", json: { isActive: false } });
+                reload();
+              },
+            }}
+          />
+        )}
       </div>
       {t.children.length > 0 && (
         <ul>
           {t.children.map((c: any) => (
-            <TNode key={c._id} t={c} depth={depth + 1} onAdd={onAdd} canEdit={canEdit} />
+            <TNode key={c._id} t={c} depth={depth + 1} onAdd={onAdd} canEdit={canEdit} reload={reload} />
           ))}
         </ul>
       )}
@@ -112,7 +134,7 @@ export default function TerritoriesPage() {
         ) : (
           <ul>
             {tree.map((t) => (
-              <TNode key={t._id} t={t} depth={0} onAdd={(kind, parent) => setAdd({ kind, parent })} canEdit={canEdit} />
+              <TNode key={t._id} t={t} depth={0} onAdd={(kind, parent) => setAdd({ kind, parent })} canEdit={canEdit} reload={load} />
             ))}
           </ul>
         )}
