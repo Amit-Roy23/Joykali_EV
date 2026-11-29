@@ -9,7 +9,8 @@ export function passwordProblem(pw: unknown, min = 8): string | null {
   if (p.length < min) return `at least ${min} characters`;
   if (p.length > 72) return "72 characters at most";
   if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return "use both letters and numbers";
-  if (DEMO.test(p)) return "do not reuse the demo password";
+  // the demo seed (its own process) sets ALLOW_DEMO_PASSWORD; the live app never does
+  if (DEMO.test(p) && process.env.ALLOW_DEMO_PASSWORD !== "1") return "do not reuse the demo password";
   if (/^(.)\1+$/.test(p)) return "too easy to guess";
   return null;
 }
