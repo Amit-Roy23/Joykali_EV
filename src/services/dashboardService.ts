@@ -334,6 +334,15 @@ export async function getDashboardData(user: JWTPayload) {
       actions.push({ kind: "approval", label: `${mine.length} approval${mine.length > 1 ? "s" : ""} waiting for your signature`, href: "/approvals", tone: "amber" });
     }
   }
+  // Fresh system: company details printed on every invoice must be filled in, and staff added.
+  if (["ADMIN", "MANAGING_PARTNER"].includes(user.role)) {
+    const { Setting } = await import("@/models/Setting");
+    const st: any = await Setting.findOne().select("gstin pan address pincode phone").lean();
+    const missing = [!st?.address && "address", !st?.pincode && "PIN code", !st?.gstin && "GSTIN", !st?.pan && "PAN", !st?.phone && "phone"].filter(Boolean);
+    if (missing.length) actions.unshift({ kind: "settings", label: `Company details missing (${missing.join(", ")}) — they are printed on every invoice. Fill them in Settings.`, href: "/settings", tone: "rose" });
+    const { User } = await import("@/models/User");
+    if ((await User.countDocuments({ role: { $ne: "ADMIN" } })) === 0) actions.push({ kind: "people", label: "No users yet — add your staff under Employees (each with a login password).", href: "/employees", tone: "brand" });
+  }
   // Payment / transfer requests waiting for the Admin, Business Head or Managing Partner.
   if (["ADMIN", "BUSINESS_HEAD", "MANAGING_PARTNER"].includes(user.role)) {
     const { PaymentRequest } = await import("@/models/Accounts");

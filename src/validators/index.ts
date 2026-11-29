@@ -40,7 +40,9 @@ export const EmployeeCreateSchema = z.object({
   dealer: z.string().optional().nullable(),
   designation: z.string().optional(),
   joiningDate: z.string().or(z.date()),
-  password: z.string().min(6, "Password must be at least 6 characters").optional(),
+  /** The login password the Admin / HR sets for this person (they can be asked to change it). */
+  password: z.string({ required_error: "Set a login password for this person" }).min(8, "Login password: at least 8 characters"),
+  mustChangePassword: z.boolean().optional(),
   salary: z.object({
     basic: z.number().min(0, "Basic salary must be positive"),
     hra: z.number().min(0).default(0),

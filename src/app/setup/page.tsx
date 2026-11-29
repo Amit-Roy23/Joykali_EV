@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, KeyRound, Loader2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, ShieldCheck, UserCog } from "lucide-react";
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { BrandMark } from "@/components/layout/BrandMark";
@@ -15,19 +15,26 @@ async function post(url: string, body: any) {
   return j.data;
 }
 
+/** Same rule as the server (lib/passwordRules): shown live while typing. */
+function pwProblem(p: string) {
+  if (p.length < 10) return "at least 10 characters";
+  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return "use both letters and numbers";
+  if (/joykali@?123/i.test(p)) return "do not reuse the demo password";
+  return null;
+}
+
 /**
- * First-run setup (handover). Opens only while SETUP_KEY is set in the environment and setup has
- * not been done: erase the demo data (or keep it), enter the company, create the Admin's own login.
+ * First-time setup. Opens only while SETUP_KEY is set in Vercel and setup has not been done:
+ *   1. the setup key   2. the Admin's own login and password.
+ * All demo / test data is cleared; the Admin then signs in and creates everyone else's login.
  */
 export default function SetupPage() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [step, setStep] = useState<"key" | "form" | "done">("key");
+  const [step, setStep] = useState<"key" | "admin" | "done">("key");
   const [key, setKey] = useState("");
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [wipe, setWipe] = useState(true);
-  const [confirmWipe, setConfirmWipe] = useState("");
-  const [c, setC] = useState({ name: "Joykali EV Mobility", address: "", city: "", state: "West Bengal", pincode: "", gstin: "", pan: "", phone: "", email: "", website: "https://www.joykaliev.online" });
-  const [a, setA] = useState({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
+  const [a, setA] = useState({ name: "", phone: "", email: "", password: "", confirmPassword: "" });
+  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<any>(null);
@@ -46,11 +53,7 @@ export default function SetupPage() {
     try {
       const d = await post("/api/setup/verify", { key });
       setCounts(d.counts || {});
-      if (d.company) {
-        const demoish = /update in settings/i.test(d.company.address || "") || /joykaliev\.in$/i.test(d.company.email || "");
-        setC((x) => ({ ...x, ...Object.fromEntries(Object.entries(d.company).filter(([, v]) => v)), ...(demoish ? { gstin: "", pan: "", phone: "", email: "", website: "https://www.joykaliev.online" } : {}) }));
-      }
-      setStep("form");
+      setStep("admin");
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -63,8 +66,7 @@ export default function SetupPage() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await post("/api/setup/complete", { key, wipe, confirmWipe, company: c, admin: a });
-      setResult(r);
+      setResult(await post("/api/setup/complete", { key, admin: a }));
       setStep("done");
     } catch (e: any) {
       setErr(e.message);
@@ -73,119 +75,98 @@ export default function SetupPage() {
     }
   };
 
-  const strong = a.password.length >= 10 && /[A-Za-z]/.test(a.password) && /\d/.test(a.password);
-  const totalRecords = Object.values(counts).reduce((s, n) => s + n, 0);
+  const problem = a.password ? pwProblem(a.password) : null;
+  const mismatch = !!a.confirmPassword && a.password !== a.confirmPassword;
+  const ready = a.name.trim().length >= 3 && a.email.includes("@") && a.phone.replace(/\D/g, "").length >= 10 && !pwProblem(a.password) && a.password === a.confirmPassword;
+  const total = Object.values(counts).reduce((s, n) => s + n, 0);
 
   return (
-    <main className="min-h-dvh bg-gradient-to-br from-brand-900 via-brand-800 to-ink-900 px-4 py-8">
-      <div className="mx-auto w-full max-w-2xl">
+    <main className="grid min-h-dvh place-items-center bg-gradient-to-br from-brand-900 via-brand-800 to-ink-900 px-4 py-8">
+      <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <BrandMark className="h-14" />
           <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">First-time setup</span>
         </div>
-        <div className="rounded-3xl bg-white p-5 shadow-xl sm:p-8">
+        <div className="rounded-3xl bg-white p-6 shadow-xl sm:p-8">
+          {step !== "done" && status?.needsSetup && (
+            <div className="mb-5 flex gap-2">
+              {["Setup key", "Admin login"].map((l, i) => (
+                <div key={l} className="flex-1">
+                  <div className={cn("h-1.5 rounded-full", (step === "key" ? 0 : 1) >= i ? "bg-brand-600" : "bg-slate-200")} />
+                  <p className={cn("mt-1 text-[11px] font-semibold", (step === "key" ? 0 : 1) >= i ? "text-brand-700" : "text-slate-400")}>
+                    {i + 1}. {l}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
           {!status ? (
             <Loader2 className="mx-auto h-6 w-6 animate-spin text-brand-600" />
           ) : status.completed && step !== "done" ? (
-            <Closed title="Setup is already done" text="The system has been set up. Sign in with the Admin login created during setup." />
+            <Closed title="Setup is already done" text="Sign in with the Admin login created during setup." />
           ) : !status.keyConfigured ? (
-            <Closed
-              title="Setup is not switched on"
-              text="Add an environment variable SETUP_KEY (at least 12 characters, keep it secret) in Vercel → Project → Settings → Environment Variables, then redeploy and open this page again."
-            />
+            <Closed title="Setup is not switched on" text="Add SETUP_KEY (12 or more characters) in Vercel → Settings → Environment Variables, redeploy, and open this page again." />
           ) : step === "key" ? (
             <form onSubmit={checkKey} className="space-y-4">
-              <Head icon={KeyRound} title="Enter the setup key" text="This is the SETUP_KEY you added in Vercel. It is needed once, to hand the system over." />
+              <Head icon={KeyRound} title="Enter the setup key" text="The SETUP_KEY added in Vercel. It is asked for only once." />
               <div className="space-y-1.5">
                 <Label>Setup key</Label>
-                <Input id="setup-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+                <Input id="setup-key" type="password" autoComplete="off" autoFocus value={key} onChange={(e) => setKey(e.target.value)} />
               </div>
               {err && <Err text={err} />}
-              <Button type="submit" className="w-full" size="lg" disabled={busy || key.length < 4}>
+              <Button type="submit" className="w-full" size="lg" disabled={busy || key.trim().length < 4} id="setup-next">
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />} Continue
               </Button>
             </form>
-          ) : step === "form" ? (
-            <form onSubmit={finish} className="space-y-6">
-              <Head icon={ShieldCheck} title="Hand over the system" text="Three things: what to do with the existing data, the company details, and the Admin's own login." />
-
-              <section className="space-y-3">
-                <H n={1} t="Existing data" />
-                {totalRecords > 0 && (
-                  <p className="text-xs text-slate-500">
-                    Now in the system: {counts.users} logins, {counts.sales} sales, {counts.vehicles} vehicles, {counts.dealers} dealers, {counts.purchases} purchases, {counts.payrollruns} payroll runs, {counts.vouchers} vouchers.
-                  </p>
-                )}
-                <label className={cn("flex cursor-pointer gap-3 rounded-xl p-3 ring-1", wipe ? "bg-rose-50 ring-rose-300" : "ring-slate-200")}>
-                  <input type="radio" checked={wipe} onChange={() => setWipe(true)} className="mt-1" id="opt-wipe" />
-                  <span className="text-sm">
-                    <b>Start fresh — erase all demo / test data</b> (recommended for handover)
-                    <span className="block text-xs text-slate-600">Every sale, vehicle, dealer, employee, payroll, voucher, file and login is deleted. Basic set-up is created again: roles, departments, a General shift, leave types, national holidays, designations, Cash and Bank accounts and the ASM / FSE payout structure.</span>
-                  </span>
-                </label>
-                <label className={cn("flex cursor-pointer gap-3 rounded-xl p-3 ring-1", !wipe ? "bg-brand-50 ring-brand-300" : "ring-slate-200")}>
-                  <input type="radio" checked={!wipe} onChange={() => setWipe(false)} className="mt-1" id="opt-keep" />
-                  <span className="text-sm">
-                    <b>Keep the existing data</b>
-                    <span className="block text-xs text-slate-600">Only the company details and the Admin login are updated. Everyone is signed out.</span>
-                  </span>
-                </label>
-                {wipe && (
-                  <div className="space-y-1.5">
-                    <Label>
-                      Type <b>ERASE</b> to confirm — this cannot be undone
-                    </Label>
-                    <Input id="confirm-wipe" value={confirmWipe} onChange={(e) => setConfirmWipe(e.target.value)} placeholder="ERASE" />
+          ) : step === "admin" ? (
+            <form onSubmit={finish} className="space-y-4">
+              <Head icon={UserCog} title="Create the Admin login" text="The owner's own login. After this, the Admin signs in and adds every other user with their password." />
+              <div className="grid gap-3">
+                <F label="Full name" id="a-name" v={a.name} on={(v) => setA({ ...a, name: v })} />
+                <F label="Mobile number" id="a-phone" v={a.phone} on={(v) => setA({ ...a, phone: v.replace(/[^\d+ ]/g, "") })} inputMode="tel" />
+                <F label="Email (used to sign in)" id="a-email" type="email" v={a.email} on={(v) => setA({ ...a, email: v.trim() })} />
+                <div className="space-y-1.5">
+                  <Label>New password</Label>
+                  <div className="relative">
+                    <Input id="a-pass" type={show ? "text" : "password"} autoComplete="new-password" value={a.password} onChange={(e) => setA({ ...a, password: e.target.value })} className="pr-10" />
+                    <button type="button" className="absolute right-3 top-2.5 text-slate-400" onClick={() => setShow((x) => !x)} aria-label={show ? "Hide password" : "Show password"}>
+                      {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
-                )}
-              </section>
-
-              <section className="space-y-3">
-                <H n={2} t="Company (printed on invoices and certificates)" />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <F label="Company name" v={c.name} on={(v) => setC({ ...c, name: v })} id="c-name" span />
-                  <F label="Address" v={c.address} on={(v) => setC({ ...c, address: v })} id="c-address" span />
-                  <F label="City" v={c.city} on={(v) => setC({ ...c, city: v })} id="c-city" />
-                  <F label="State" v={c.state} on={(v) => setC({ ...c, state: v })} id="c-state" />
-                  <F label="PIN code" v={c.pincode} on={(v) => setC({ ...c, pincode: v.replace(/\D/g, "").slice(0, 6) })} id="c-pin" />
-                  <F label="Phone" v={c.phone} on={(v) => setC({ ...c, phone: v })} id="c-phone" />
-                  <F label="GSTIN (optional now)" v={c.gstin} on={(v) => setC({ ...c, gstin: v.toUpperCase() })} id="c-gstin" />
-                  <F label="PAN (optional now)" v={c.pan} on={(v) => setC({ ...c, pan: v.toUpperCase() })} id="c-pan" />
-                  <F label="Email" v={c.email} on={(v) => setC({ ...c, email: v })} id="c-email" type="email" />
-                  <F label="Website" v={c.website} on={(v) => setC({ ...c, website: v })} id="c-web" />
+                  <p className={cn("text-xs", problem ? "text-rose-600" : a.password ? "text-emerald-700" : "text-slate-500")}>{problem ? `Password: ${problem}` : a.password ? "Strong enough" : "At least 10 characters, letters and numbers"}</p>
                 </div>
-                <p className="text-xs text-slate-500">All of this can be changed later in Settings.</p>
-              </section>
-
-              <section className="space-y-3">
-                <H n={3} t="Admin login (the owner's own)" />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <F label="Full name" v={a.name} on={(v) => setA({ ...a, name: v })} id="a-name" />
-                  <F label="Mobile" v={a.phone} on={(v) => setA({ ...a, phone: v.replace(/[^\d+ ]/g, "") })} id="a-phone" />
-                  <F label="Email (used to sign in)" v={a.email} on={(v) => setA({ ...a, email: v })} id="a-email" type="email" span />
-                  <F label="Password" v={a.password} on={(v) => setA({ ...a, password: v })} id="a-pass" type="password" />
-                  <F label="Password again" v={a.confirmPassword} on={(v) => setA({ ...a, confirmPassword: v })} id="a-pass2" type="password" />
+                <div className="space-y-1.5">
+                  <Label>Password again</Label>
+                  <Input id="a-pass2" type={show ? "text" : "password"} autoComplete="new-password" value={a.confirmPassword} onChange={(e) => setA({ ...a, confirmPassword: e.target.value })} />
+                  {mismatch && <p className="text-xs text-rose-600">The two passwords do not match</p>}
                 </div>
-                <p className={cn("text-xs", a.password && !strong ? "text-rose-600" : "text-slate-500")}>At least 10 characters, with letters and numbers. Keep it private — the Admin can change everything.</p>
-              </section>
-
+              </div>
+              <div className="flex gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  All demo / test data will be cleared{total ? ` (${counts.users} logins, ${counts.sales} sales, ${counts.vehicles} vehicles, ${counts.dealers} dealers …)` : ""}. Roles, departments, leave types, a General shift, Cash and Bank accounts and the ASM / FSE payout structure are set up fresh.
+                </span>
+              </div>
               {err && <Err text={err} />}
-              <Button type="submit" size="lg" className={cn("w-full", wipe && "bg-rose-600 hover:bg-rose-700")} disabled={busy || (wipe && confirmWipe.trim().toUpperCase() !== "ERASE")} id="setup-go">
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                {wipe ? "Erase demo data and set up" : "Save and set up"}
+              <Button type="submit" size="lg" className="w-full" disabled={busy || !ready} id="setup-go">
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Clear demo data and create Admin
               </Button>
+              <button type="button" className="w-full text-center text-xs text-slate-500" onClick={() => (setStep("key"), setErr(null))}>
+                ← Back
+              </button>
             </form>
           ) : (
             <div className="space-y-4 text-center">
               <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
-              <h1 className="font-display text-2xl font-bold">The system is ready</h1>
+              <h1 className="font-display text-2xl font-bold">Ready</h1>
               <p className="text-sm text-slate-600">
-                {result?.wiped ? "All demo data was erased and the basic set-up was created. " : "The existing data was kept. "}
-                Sign in with <b>{result?.adminEmail}</b> (employee ID <b>{result?.adminCode}</b>) and the password you chose.
+                Demo data cleared. Sign in as <b>{result?.adminEmail}</b> with your new password.
               </p>
-              <div className="rounded-xl bg-amber-50 p-3 text-left text-xs text-amber-900 ring-1 ring-amber-200">
-                <b>Now in Vercel:</b> delete <code>SETUP_KEY</code> and <code>NEXT_PUBLIC_DEMO_MODE</code> (this page stays closed anyway), then redeploy.
-              </div>
+              <ol className="space-y-1 rounded-xl bg-slate-50 p-3 text-left text-xs text-slate-700">
+                <li>1. Settings — company address, GSTIN, PAN, phone (printed on invoices).</li>
+                <li>2. Employees — add each person with their login password.</li>
+                <li>3. Warehouses, models, suppliers, territories, dealers — then start working.</li>
+              </ol>
               <a href="/login">
                 <Button size="lg" className="w-full" id="go-login">
                   Go to sign in
@@ -194,6 +175,7 @@ export default function SetupPage() {
             </div>
           )}
         </div>
+        <p className="mt-4 text-center text-xs text-white/60">After setup this page closes for good.</p>
       </div>
     </main>
   );
@@ -212,17 +194,11 @@ function Head({ icon: Icon, title, text }: { icon: any; title: string; text: str
     </div>
   );
 }
-const H = ({ n, t }: { n: number; t: string }) => (
-  <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-    <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-xs text-white">{n}</span>
-    {t}
-  </p>
-);
-function F({ label, v, on, id, type = "text", span }: { label: string; v: string; on: (v: string) => void; id: string; type?: string; span?: boolean }) {
+function F({ label, v, on, id, type = "text", inputMode }: { label: string; v: string; on: (v: string) => void; id: string; type?: string; inputMode?: any }) {
   return (
-    <div className={cn("space-y-1.5", span && "sm:col-span-2")}>
+    <div className="space-y-1.5">
       <Label>{label}</Label>
-      <Input id={id} type={type} value={v} onChange={(e) => on(e.target.value)} autoComplete={type === "password" ? "new-password" : "off"} />
+      <Input id={id} type={type} inputMode={inputMode} value={v} onChange={(e) => on(e.target.value)} autoComplete="off" />
     </div>
   );
 }

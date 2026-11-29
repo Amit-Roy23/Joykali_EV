@@ -9,6 +9,7 @@ import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
 import { DataRow, PageHeader, PageSkeleton } from "@/components/ui/kit";
 import { PartyEditButton } from "@/components/crud";
+import { PortalLogins } from "@/components/partnerLogins";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees } from "@/components/workflow";
@@ -133,79 +134,10 @@ export function DistributorDetail({ id, portal = false }: { id: string; portal?:
             {d.recruitedBy && <DataRow label="Appointed by" value={`${d.recruitedBy.name} (${d.recruitedBy.employeeCode})`} />}
             <DataRow label="Since" value={dt(d.onboardingDate)} />
           </Card>
-          {!portal && (
-            <Card className="p-4 sm:p-5">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="font-display text-[15px] font-semibold">Portal logins</p>
-                {can("distributor.manage") && (
-                  <Button size="sm" variant="outline" onClick={() => setLoginOpen(true)}>
-                    <UserPlus className="h-3.5 w-3.5" /> Add
-                  </Button>
-                )}
-              </div>
-              {data.logins.length === 0 ? (
-                <p className="text-sm text-slate-500">No portal login yet.</p>
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {data.logins.map((u: any) => (
-                    <li key={u._id} className="flex items-center justify-between gap-2">
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{u.name}</span>
-                        <span className="block truncate text-xs text-slate-500">
-                          {u.email} · <span className="font-mono">{u.employeeCode}</span>
-                        </span>
-                      </span>
-                      <StatusBadge status={u.status} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          )}
+          {!portal && <PortalLogins type="distributor" partyId={d._id} partyName={d.name} phone={d.phone} canManage={can("distributor.manage")} />}
         </aside>
       </div>
 
-      <Modal isOpen={loginOpen} onClose={() => setLoginOpen(false)} title="Add a portal login" description="They must change the password on first login." maxWidth="md">
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>Name</Label>
-            <Input value={login.name} onChange={(e) => setLogin({ ...login, name: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Email</Label>
-            <Input value={login.email} onChange={(e) => setLogin({ ...login, email: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Temporary password (8+ characters)</Label>
-            <Input type="password" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />
-          </div>
-          {loginError && <Notice>{loginError}</Notice>}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setLoginOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setLoginError(null);
-                try {
-                  await api(`/api/distributors/${d._id}/users`, { method: "POST", json: login });
-                  setLoginOpen(false);
-                  setLogin({ name: "", email: "", password: "" });
-                  load();
-                } catch (e: any) {
-                  setLoginError(e.message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Create login
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { passwordProblem } from "@/lib/passwordRules";
 import mongoose from "mongoose";
 import { resolveRecruiter, recalcRecruitment } from "@/services/incentiveService";
 import { connectToDatabase, withTransaction } from "@/lib/db";
@@ -56,7 +57,10 @@ export async function POST(req: NextRequest) {
     if (!/^\d{6}$/.test(String(b.pincode))) return errorResponse("Pincode must be 6 digits", 400);
     if (!/^[6-9]\d{9}$/.test(String(b.phone))) return errorResponse("Phone must be a 10-digit mobile number", 400);
     if (await Distributor.findOne({ gstin })) return errorResponse("A distributor with this GSTIN already exists", 409);
-    if (b.login?.password && String(b.login.password).length < 8) return errorResponse("Login password must be at least 8 characters", 400);
+    if (b.login?.password) {
+      const issue = passwordProblem(b.login.password, 8);
+      if (issue) return errorResponse(`Login password: ${issue}`, 400);
+    }
     const loginEmail = String(b.login?.email || b.email).toLowerCase().trim();
     if (b.login?.password && (await User.findOne({ email: loginEmail }))) return errorResponse("That login email is already in use", 409);
     if (b.assignedASM && !mongoose.isValidObjectId(b.assignedASM)) return errorResponse("Invalid ASM", 400);

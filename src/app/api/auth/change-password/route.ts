@@ -3,6 +3,7 @@ import { connectToDatabase } from "@/lib/db";
 import { User } from "@/models/User";
 import { hashPassword, comparePassword, signAccessToken, signRefreshToken, setAuthCookies } from "@/lib/auth";
 import { authenticateAndAuthorize, jsonResponse, errorResponse } from "@/lib/apiHelper";
+import { passwordProblem } from "@/lib/passwordRules";
 import { ChangePasswordSchema } from "@/validators";
 import { logAudit } from "@/lib/audit";
 
@@ -19,6 +20,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { currentPassword, newPassword } = parseResult.data;
+    const issue = passwordProblem(newPassword, 8);
+    if (issue) return errorResponse(`New password: ${issue}`, 400);
+    if (newPassword === currentPassword) return errorResponse("Choose a password different from the current one", 400);
     const user = await User.findById(auth.user.userId);
     if (!user) return errorResponse("User not found", 404);
 

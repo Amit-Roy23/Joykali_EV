@@ -16,6 +16,7 @@ import {
 import { EmployeeCreateSchema } from "@/validators";
 import { generateEmployeeCode } from "@/lib/codeGenerator";
 import { hashPassword } from "@/lib/auth";
+import { passwordProblem } from "@/lib/passwordRules";
 import { canManageRole, getScopeFilter } from "@/lib/rbac";
 import { rupeesToPaise } from "@/lib/money";
 import { logAudit } from "@/lib/audit";
@@ -134,8 +135,9 @@ export async function POST(req: NextRequest) {
       return errorResponse("An employee with this email already exists", 400);
     }
 
-    const defaultPassword = data.password || "Joykali@123";
-    const passwordHash = await hashPassword(defaultPassword);
+    const pwIssue = passwordProblem(data.password, 8);
+    if (pwIssue) return errorResponse(`Login password: ${pwIssue}`, 400);
+    const passwordHash = await hashPassword(data.password);
 
     const result = await withTransaction(async (session) => {
       const employeeCode = await generateEmployeeCode(data.role, session, post?.code);
@@ -158,7 +160,8 @@ export async function POST(req: NextRequest) {
             joiningDate: new Date(data.joiningDate),
             status: "ACTIVE",
             passwordHash,
-            mustChangePassword: true, // Force password change on first login
+            // by default they choose their own password at the first sign-in
+            mustChangePassword: data.mustChangePassword !== false,
           },
         ],
         { session }
