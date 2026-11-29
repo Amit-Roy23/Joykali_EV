@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { History, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { DeleteButton } from "@/components/crud";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
 import { api, Notice, rupees } from "@/components/workflow";
@@ -135,7 +136,12 @@ export function ModelEditModal({ model, onClose, onSaved }: { model: any; onClos
         </>
       )}
       {err && <Notice className="mt-3">{err}</Notice>}
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {can("inventory.manage") && (
+          <span className="mr-auto">
+            <DeleteButton kind="model" id={model._id} name={`${model.name} ${model.variant || ""}`.trim()} onDeleted={onSaved} />
+          </span>
+        )}
         <Button variant="outline" onClick={onClose}>
           Close
         </Button>

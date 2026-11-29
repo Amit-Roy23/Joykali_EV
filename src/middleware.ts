@@ -6,6 +6,8 @@ import { accessSecret } from "@/lib/secrets";
 
 const PUBLIC_PATHS = [
   "/login",
+  "/setup",
+  "/api/setup/",
   "/api/auth/login",
   "/api/auth/refresh",
   "/api/health",

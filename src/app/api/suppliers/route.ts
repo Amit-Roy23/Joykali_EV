@@ -13,7 +13,8 @@ export async function GET(req: NextRequest) {
     const auth = await authenticateAndAuthorize(req);
     if (auth.error) return auth.error;
 
-    const suppliers = await Supplier.find({ isActive: true }).sort({ name: 1 }).lean();
+    const all = new URL(req.url).searchParams.get("all");
+    const suppliers = await Supplier.find(all ? {} : { isActive: true }).sort({ name: 1 }).lean();
     return jsonResponse(suppliers);
   } catch (error: any) {
     return errorResponse(error.message || "Failed to fetch suppliers", 500);
@@ -25,23 +26,9 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
     const auth = await authenticateAndAuthorize(req, "purchase.manage");
     if (auth.error) return auth.error;
-
-    const body = await req.json();
-    const supplier = await Supplier.create({
-      name: body.name.trim(),
-      gstin: body.gstin.toUpperCase().trim(),
-      contactPerson: body.contactPerson.trim(),
-      phone: body.phone.trim(),
-      email: body.email.toLowerCase().trim(),
-      address: body.address.trim(),
-      city: body.city.trim(),
-      state: body.state.trim(),
-      isActive: true,
-    });
-
-    return jsonResponse(supplier, undefined, 201);
+    const { saveSupplier } = await import("@/services/masterDataService");
+    return jsonResponse(await saveSupplier(auth.user, await req.json()), undefined, 201);
   } catch (error: any) {
-    return errorResponse(error.message || "Failed to create supplier", 500);
+    return errorResponse(error.message || "Failed to create supplier", error.status || 500);
   }
 }
-

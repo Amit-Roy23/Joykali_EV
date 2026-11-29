@@ -7,17 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { formatINR } from "@/lib/money";
+import { EditButton, RemoveWithReason } from "@/components/crud";
+import { useSession } from "@/components/layout/session";
 
 export default function PurchaseDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { can } = useSession();
   const { id } = use(params);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = React.useCallback(() => {
     fetch(`/api/purchases/${id}`)
       .then((res) => res.json())
       .then((res) => {
@@ -25,6 +28,7 @@ export default function PurchaseDetailPage({
         setLoading(false);
       });
   }, [id]);
+  useEffect(load, [load]);
 
   if (loading) {
     return <div className="p-8 text-center text-slate-500">Loading purchase receipt...</div>;
@@ -56,6 +60,30 @@ export default function PurchaseDetailPage({
             </p>
           </div>
         </div>
+        {can("purchase.manage") && (
+          <div className="flex flex-wrap gap-2">
+            <EditButton
+              title={`Correct ${purchase.purchaseCode}`}
+              url={`/api/purchases/${purchase._id}`}
+              method="PATCH"
+              initial={{ invoiceNumber: purchase.invoiceNumber, notes: purchase.notes || "" }}
+              fields={[
+                { key: "invoiceNumber", label: "Supplier invoice number" },
+                { key: "notes", label: "Notes" },
+              ]}
+              note="Quantities, rates and vehicles cannot be edited here: remove the entry (while nothing from it is used) and enter it again."
+              onSaved={load}
+            />
+            {(purchase.payments || []).length === 0 && (
+              <RemoveWithReason
+                url={`/api/purchases/${purchase._id}`}
+                name={purchase.purchaseCode}
+                help="Use this only for an entry made by mistake. It works while no payment is recorded and every vehicle and part from it is still in stock and unmoved; the stock is reversed and the audit log keeps a copy."
+                onDone={() => (window.location.href = "/purchases")}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

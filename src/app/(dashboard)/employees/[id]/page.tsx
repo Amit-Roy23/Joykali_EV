@@ -3,6 +3,7 @@ import { useSession } from "@/components/layout/session";
 import { SalaryPanel } from "@/components/salaryPanel";
 import { EmployeeHrPanel } from "@/components/employeeHrPanel";
 import { TerritoryPanel } from "@/components/territoryPanel";
+import { EditButton } from "@/components/crud";
 
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
@@ -136,6 +137,46 @@ export default function EmployeeDetailPage({
 
         {can("employee.manage") && (
           <div className="flex flex-wrap gap-2">
+            <EditButton
+              title={`Edit ${user.name}`}
+              url={`/api/employees/${user._id}`}
+              initial={{ name: user.name, phone: user.phone, email: user.email, designation: user.designation, status: user.status }}
+              fields={[
+                { key: "name", label: "Full name" },
+                { key: "phone", label: "Mobile" },
+                { key: "email", label: "Email (login)" },
+                { key: "designation", label: "Designation shown" },
+                { key: "status", label: "Status", type: "select", options: [["ACTIVE", "Active"], ["INACTIVE", "Inactive (cannot sign in)"]] },
+              ]}
+              note="Department, shift and attendance mode are under the HR profile below; the post (access level) under Change post; salary under Salary."
+              onSaved={fetchProfile}
+              del={
+                String(user._id) !== String(session.user?.userId)
+                  ? {
+                      kind: "employee",
+                      id: String(user._id),
+                      name: user.name,
+                      onDeleted: () => (window.location.href = "/employees"),
+                      onDeactivate: async () => {
+                        await api(`/api/employees/${user._id}`, { method: "PUT", json: { status: "INACTIVE" } });
+                        fetchProfile();
+                      },
+                    }
+                  : undefined
+              }
+              id="edit-employee"
+            />
+            {String(user._id) !== String(session.user?.userId) && (
+              <EditButton
+                title={`Reset password — ${user.name}`}
+                label="Reset password"
+                url={`/api/employees/${user._id}`}
+                initial={{ resetPassword: "" }}
+                fields={[{ key: "resetPassword", label: "Temporary password", hint: "8+ characters with letters and numbers. Tell it to them; they must change it when they sign in. It also unlocks a locked login." }]}
+                onSaved={fetchProfile}
+                id="reset-password"
+              />
+            )}
             <Button size="sm" variant="outline" onClick={() => setPostOpen(true)} className="text-slate-700">
               <BriefcaseBusiness className="w-4 h-4" /> Change post
             </Button>

@@ -39,9 +39,18 @@ export default function LoginPage() {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [demo, setDemo] = useState(false);
   React.useEffect(() => {
     if (new URLSearchParams(window.location.search).get("idle")) setError("You were signed out after a period of inactivity. Please sign in again.");
-  }, []);
+    // First-run setup pending → go there. Demo buttons only until the real system is set up.
+    fetch("/api/setup/status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.data?.needsSetup) router.replace("/setup");
+        else setDemo(DEMO_MODE && !!j?.data?.demo);
+      })
+      .catch(() => {});
+  }, [router]);
 
   const signIn = async (id: string, pw: string, key = "form") => {
     setLoading(key);
@@ -180,7 +189,7 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          {DEMO_MODE && (
+          {demo && (
             <div className="mt-8">
               <div className="flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200" />

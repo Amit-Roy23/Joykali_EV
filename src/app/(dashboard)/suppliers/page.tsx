@@ -1,219 +1,160 @@
 "use client";
-import { useSession } from "@/components/layout/session";
 
-import React, { useEffect, useState } from "react";
-import { Store, PlusCircle } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Pencil, PlusCircle, Store } from "lucide-react";
+import { useSession } from "@/components/layout/session";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input, Label } from "@/components/ui/input";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Modal } from "@/components/ui/modal";
+import { EmptyState, PageHeader, Skeleton } from "@/components/ui/kit";
+import { api, Notice } from "@/components/workflow";
+import { DeleteButton } from "@/components/crud";
 
+const EMPTY = { name: "", gstin: "", contactPerson: "", phone: "", email: "", address: "", city: "Kolkata", state: "West Bengal" };
+
+/** Vehicle makers and parts suppliers: add, edit, switch off, delete (only if never used). */
 export default function SuppliersPage() {
   const { can } = useSession();
-  const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-
-  const [form, setForm] = useState({
-    name: "",
-    gstin: "",
-    contactPerson: "",
-    phone: "",
-    email: "",
-    address: "",
-    city: "Kolkata",
-    state: "West Bengal",
-  });
-  const [submitting, setSubmitting] = useState(false);
-
-  const fetchSuppliers = () => {
-    setLoading(true);
-    fetch("/api/suppliers")
-      .then((res) => res.json())
-      .then((res) => {
-        if (res.success) setSuppliers(res.data);
-        setLoading(false);
-      });
-  };
-
-  useEffect(() => {
-    fetchSuppliers();
+  const [list, setList] = useState<any[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+  const [edit, setEdit] = useState<null | { id?: string; form: typeof EMPTY }>(null);
+  const load = useCallback(() => {
+    api<any[]>("/api/suppliers?all=1").then(setList).catch((e) => setErr(e.message));
   }, []);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/suppliers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        alert(data.error || "Failed to add supplier");
-        setSubmitting(false);
-        return;
-      }
-      setIsModalOpen(false);
-      setSubmitting(false);
-      fetchSuppliers();
-    } catch (err: any) {
-      alert(err.message);
-      setSubmitting(false);
-    }
+  useEffect(load, [load]);
+  const manage = can("purchase.manage");
+  const setActive = async (s: any, isActive: boolean) => {
+    await api(`/api/suppliers/${s._id}`, { method: "PUT", json: { ...s, isActive } });
+    load();
   };
-
+  const shown = (list || []).filter((s) => showInactive || s.isActive !== false);
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">OEM Suppliers</h1>
-          <p className="text-xs text-slate-500">
-            Registered vehicle manufacturers, parts suppliers, and procurement vendors
-          </p>
-        </div>
-        {can("purchase.manage") && (
-        <Button
-          size="sm"
-          onClick={() => setIsModalOpen(true)}
-          className="bg-brand-600 hover:bg-brand-500"
-        >
-          <PlusCircle className="w-4 h-4" /> Add Supplier
-        </Button>
-        )}
-      </div>
-
-      <Card>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Supplier Name</TableHead>
-                <TableHead>GSTIN</TableHead>
-                <TableHead>Contact Person</TableHead>
-                <TableHead>Phone / Email</TableHead>
-                <TableHead>Location</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
+    <div className="animate-fade-up space-y-4">
+      <PageHeader
+        eyebrow="Purchases"
+        title="Suppliers"
+        description="Vehicle makers, battery and parts suppliers. A supplier that already has purchases cannot be deleted — mark it inactive instead."
+        actions={
+          manage && (
+            <Button onClick={() => setEdit({ form: { ...EMPTY } })} id="add-supplier">
+              <PlusCircle className="h-4 w-4" /> Add supplier
+            </Button>
+          )
+        }
+      />
+      {err && <Notice>{err}</Notice>}
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive suppliers
+      </label>
+      {!list ? (
+        <Skeleton className="h-48" />
+      ) : shown.length === 0 ? (
+        <Card>
+          <EmptyState icon={Store} title="No suppliers yet" description='Add the vehicle maker you buy from with "Add supplier".' />
+        </Card>
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center py-6 text-slate-400">
-                    Loading suppliers...
-                  </TableCell>
+                  <TableHead>Supplier</TableHead>
+                  <TableHead>GSTIN</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Place</TableHead>
+                  <TableHead>Status</TableHead>
+                  {manage && <TableHead />}
                 </TableRow>
-              ) : suppliers.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-6 text-slate-500">
-                    No suppliers found. Click "Add Supplier" to create one.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                suppliers.map((s) => (
-                  <TableRow key={s._id}>
-                    <TableCell className="font-semibold text-xs text-slate-800">
-                      {s.name}
+              </TableHeader>
+              <TableBody>
+                {shown.map((s) => (
+                  <TableRow key={s._id} data-supplier={s.name}>
+                    <TableCell className="font-semibold">{s.name}</TableCell>
+                    <TableCell className="font-mono text-xs">{s.gstin || "—"}</TableCell>
+                    <TableCell className="text-xs">
+                      {s.contactPerson}
+                      <span className="block text-slate-500">
+                        {s.phone}
+                        {s.email ? ` · ${s.email}` : ""}
+                      </span>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{s.gstin}</TableCell>
-                    <TableCell className="text-xs">{s.contactPerson}</TableCell>
-                    <TableCell className="text-xs text-slate-600">
-                      {s.phone} <br />
-                      <span className="text-[10px] text-slate-400">{s.email}</span>
+                    <TableCell className="text-xs text-slate-600">{[s.city, s.state].filter(Boolean).join(", ")}</TableCell>
+                    <TableCell>
+                      <Badge variant={s.isActive === false ? "secondary" : "success"}>{s.isActive === false ? "Inactive" : "Active"}</Badge>
                     </TableCell>
-                    <TableCell className="text-xs text-slate-600">
-                      {s.city}, {s.state}
-                    </TableCell>
+                    {manage && (
+                      <TableCell className="whitespace-nowrap text-right">
+                        <Button size="sm" variant="ghost" onClick={() => setEdit({ id: s._id, form: { ...EMPTY, ...s } })} title="Edit">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setActive(s, s.isActive === false)}>
+                          {s.isActive === false ? "Activate" : "Deactivate"}
+                        </Button>
+                        <DeleteButton kind="supplier" id={s._id} name={s.name} onDeleted={load} onDeactivate={() => setActive(s, false)} iconOnly />
+                      </TableCell>
+                    )}
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      {/* Add Supplier Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Add OEM Supplier"
-        description="Register an EV manufacturer or components supplier"
-      >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Supplier Company Name *</Label>
-              <Input
-                required
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>GSTIN *</Label>
-              <Input
-                required
-                value={form.gstin}
-                onChange={(e) => setForm({ ...form, gstin: e.target.value })}
-                className="mt-1 font-mono uppercase"
-              />
-            </div>
+                ))}
+              </TableBody>
+            </Table>
           </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <Label>Contact Person</Label>
-              <Input
-                value={form.contactPerson}
-                onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Phone</Label>
-              <Input
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Email</Label>
-              <Input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-          </div>
-
-          <div>
-            <Label>Address</Label>
-            <Input
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className="mt-1"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="bg-brand-600 hover:bg-brand-500 text-white"
-            >
-              {submitting ? "Saving..." : "Save Supplier"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        </Card>
+      )}
+      {edit && <SupplierForm {...edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), load())} />}
     </div>
   );
 }
 
+function SupplierForm({ id, form: initial, onClose, onSaved }: { id?: string; form: typeof EMPTY; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(id ? `/api/suppliers/${id}` : "/api/suppliers", { method: id ? "PUT" : "POST", json: f });
+      onSaved();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const field = (k: keyof typeof EMPTY, label: string, extra: any = {}) => (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <Input id={`sup-${k}`} value={(f as any)[k] || ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...extra} />
+    </div>
+  );
+  return (
+    <Modal isOpen onClose={onClose} title={id ? `Edit ${initial.name}` : "Add supplier"}>
+      <form onSubmit={save} className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {field("name", "Company name *")}
+          {field("gstin", "GSTIN", { className: "font-mono uppercase" })}
+          {field("contactPerson", "Contact person")}
+          {field("phone", "Phone *")}
+          {field("email", "Email", { type: "email" })}
+          {field("city", "City")}
+          {field("state", "State")}
+          {field("address", "Address")}
+        </div>
+        {error && <Notice>{error}</Notice>}
+        <div className="modal-actions flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy} id="sup-save">
+            {busy ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -6,6 +6,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { PageHeader, Skeleton } from "@/components/ui/kit";
+import { EditButton, EditField } from "@/components/crud";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
 import { api, Notice, rupees } from "@/components/workflow";
@@ -504,6 +505,17 @@ function Performance() {
   );
 }
 
+const LEAVE_FIELDS: EditField[] = [
+  { key: "code", label: "Code", upper: true },
+  { key: "name", label: "Name" },
+  { key: "annualQuota", label: "Days per year", type: "number" },
+  { key: "carryForwardMax", label: "Carry forward up to (days)", type: "number" },
+  { key: "paid", label: "Paid leave", type: "checkbox" },
+  { key: "encashable", label: "Can be encashed at exit", type: "checkbox" },
+  { key: "halfDayAllowed", label: "Half day allowed", type: "checkbox" },
+  { key: "isActive", label: "In use", type: "checkbox" },
+];
+
 function Setup() {
   const [deps, setDeps] = useState<any[]>([]);
   const [hols, setHols] = useState<any[]>([]);
@@ -514,13 +526,14 @@ function Setup() {
   const [dep, setDep] = useState({ name: "", code: "" });
   const [hol, setHol] = useState({ date: "", name: "", kind: "FESTIVAL" });
   const [sh, setSh] = useState({ name: "", code: "", start: "09:30", end: "18:30", graceMinutes: "10", weeklyOffs: "0" });
+  const [lt, setLt] = useState({ code: "", name: "", annualQuota: "" });
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     api<any[]>("/api/hr/departments").then(setDeps).catch(() => {});
     api<any[]>("/api/hr/holidays").then(setHols).catch(() => {});
     api<any[]>("/api/hr/shifts").then(setShifts).catch(() => {});
-    api<any>("/api/hr/leave").then((x) => setTypes(x.types)).catch(() => {});
+    api<any[]>("/api/hr/leave-types").then(setTypes).catch(() => {});
   }, []);
   useEffect(load, [load]);
   const run = async (fn: () => Promise<any>, ok: string) => {
@@ -547,11 +560,20 @@ function Setup() {
           <p className="mb-2 font-display font-semibold">Departments</p>
           <ul className="mb-3 divide-y divide-slate-100 text-sm">
             {deps.map((d) => (
-              <li key={d._id} className="flex justify-between py-1.5">
-                <span>
+              <li key={d._id} className="flex items-center justify-between gap-2 py-1.5" data-dep={d.code}>
+                <span className="flex-1">
                   {d.name} <span className="font-mono text-xs text-slate-400">{d.code}</span>
                 </span>
                 <span className="text-slate-500">{d.headcount} staff</span>
+                <EditButton
+                  iconOnly
+                  title={`Edit department ${d.name}`}
+                  url={`/api/hr/departments/${d._id}`}
+                  initial={{ name: d.name, code: d.code }}
+                  fields={[{ key: "name", label: "Name" }, { key: "code", label: "Code", upper: true }]}
+                  onSaved={load}
+                  del={{ kind: "department", id: d._id, name: d.name, onDeleted: load }}
+                />
               </li>
             ))}
           </ul>
@@ -571,7 +593,24 @@ function Setup() {
                 <span>
                   {h.name} <span className="text-xs text-slate-400">{h.kind.toLowerCase()}</span>
                 </span>
-                <span className="text-slate-500">{new Date(`${h.date}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span>
+                <span className="flex items-center gap-1 text-slate-500">
+                  {new Date(`${h.date}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
+                  {h.date >= new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10) && (
+                    <EditButton
+                      iconOnly
+                      title={`Edit holiday ${h.name}`}
+                      url={`/api/hr/holidays/${h._id}`}
+                      initial={{ date: h.date, name: h.name, kind: h.kind }}
+                      fields={[
+                        { key: "date", label: "Date", type: "date" },
+                        { key: "name", label: "Name" },
+                        { key: "kind", label: "Kind", type: "select", options: [["NATIONAL", "National"], ["FESTIVAL", "Festival"], ["OPTIONAL", "Optional"]] },
+                      ]}
+                      onSaved={load}
+                      del={{ kind: "holiday", id: h._id, name: h.name, onDeleted: load }}
+                    />
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -596,8 +635,27 @@ function Setup() {
                 <span>
                   {s.name} <span className="font-mono text-xs text-slate-400">{s.code}</span> {s.isDefault && <span className="text-xs text-emerald-700">default</span>}
                 </span>
-                <span className="text-slate-500">
+                <span className="flex items-center gap-1 text-slate-500">
                   {s.start}–{s.end} · grace {s.graceMinutes}m · off {s.weeklyOffs.map((d: number) => DOW[d]).join(", ")}
+                  <EditButton
+                    iconOnly
+                    title={`Edit shift ${s.name}`}
+                    url={`/api/hr/shifts/${s._id}`}
+                    initial={{ name: s.name, code: s.code, start: s.start, end: s.end, graceMinutes: String(s.graceMinutes), halfDayMinutes: String(s.halfDayMinutes), fullDayMinutes: String(s.fullDayMinutes), weeklyOffs: s.weeklyOffs.join(","), isDefault: !!s.isDefault }}
+                    fields={[
+                      { key: "name", label: "Name" },
+                      { key: "code", label: "Code", upper: true },
+                      { key: "start", label: "Starts", type: "text", hint: "HH:MM" },
+                      { key: "end", label: "Ends", type: "text", hint: "HH:MM" },
+                      { key: "graceMinutes", label: "Grace (minutes)", type: "number" },
+                      { key: "weeklyOffs", label: "Weekly off days", hint: "0 = Sun … 6 = Sat, e.g. 0 or 0,6" },
+                      { key: "fullDayMinutes", label: "Full day (minutes worked)", type: "number" },
+                      { key: "halfDayMinutes", label: "Half day (minutes worked)", type: "number" },
+                      { key: "isDefault", label: "Default shift for new staff", type: "checkbox" },
+                    ]}
+                    onSaved={load}
+                    del={{ kind: "shift", id: s._id, name: s.name, onDeleted: load }}
+                  />
                 </span>
               </li>
             ))}
@@ -628,14 +686,32 @@ function Setup() {
                 <span>
                   {t.name} <span className="font-mono text-xs text-slate-400">{t.code}</span>
                 </span>
-                <span className="text-slate-500">
+                <span className="flex items-center gap-1 text-slate-500">
                   {t.paid ? `${t.annualQuota} days/yr` : "unpaid"}
                   {t.carryForwardMax ? ` · carry ${t.carryForwardMax}` : ""}
                   {t.encashable ? " · encashable" : ""}
+                  {t.isActive === false ? " · off" : ""}
+                  <EditButton
+                    iconOnly
+                    title={`Edit leave type ${t.name}`}
+                    url={`/api/hr/leave-types/${t._id}`}
+                    initial={{ code: t.code, name: t.name, annualQuota: String(t.annualQuota), carryForwardMax: String(t.carryForwardMax || 0), paid: t.paid, encashable: !!t.encashable, halfDayAllowed: t.halfDayAllowed !== false, isActive: t.isActive !== false }}
+                    fields={LEAVE_FIELDS}
+                    onSaved={load}
+                    del={{ kind: "leave-type", id: t._id, name: t.name, onDeleted: load, onDeactivate: async () => { await api(`/api/hr/leave-types/${t._id}`, { method: "PUT", json: { ...t, isActive: false } }); load(); } }}
+                  />
                 </span>
               </li>
             ))}
           </ul>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[5rem_1fr_6rem_auto]">
+            <Input id="lt-code" placeholder="Code" value={lt.code} onChange={(e) => setLt({ ...lt, code: e.target.value.toUpperCase() })} />
+            <Input id="lt-name" placeholder="Name (e.g. Maternity leave)" value={lt.name} onChange={(e) => setLt({ ...lt, name: e.target.value })} />
+            <Input id="lt-quota" type="number" placeholder="Days/yr" value={lt.annualQuota} onChange={(e) => setLt({ ...lt, annualQuota: e.target.value })} />
+            <Button disabled={busy} onClick={() => run(() => api("/api/hr/leave-types", { method: "POST", json: { ...lt, annualQuota: Number(lt.annualQuota || 0) } }), "Leave type added")}>
+              Add
+            </Button>
+          </div>
         </Card>
         <Card className="p-4 lg:col-span-2">
           <p className="font-display font-semibold">Biometric machine import</p>

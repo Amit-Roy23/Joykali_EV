@@ -1,4 +1,5 @@
 "use client";
+import { DeleteButton } from "@/components/crud";
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -79,9 +80,22 @@ export default function AccountsOverviewPage() {
                 </Link>
                 <Amt v={a.balance} bold />
                 {manage && (
-                  <button className="text-xs font-semibold text-brand-700" onClick={() => setAcc(a)}>
-                    Edit
-                  </button>
+                  <>
+                    <button className="text-xs font-semibold text-brand-700" onClick={() => setAcc(a)}>
+                      Edit
+                    </button>
+                    <DeleteButton
+                      kind="money-account"
+                      id={a._id}
+                      name={a.name}
+                      iconOnly
+                      onDeleted={load}
+                      onDeactivate={async () => {
+                        await api(`/api/accounts/money-accounts/${a._id}`, { method: "PATCH", json: { name: a.name, kind: a.kind, status: "CLOSED" } });
+                        load();
+                      }}
+                    />
+                  </>
                 )}
               </li>
             ))}

@@ -17,11 +17,11 @@ export interface ISupplier extends Document {
 const SupplierSchema = new Schema<ISupplier>(
   {
     name: { type: String, required: true, trim: true },
-    gstin: { type: String, required: true, uppercase: true, trim: true },
-    contactPerson: { type: String, required: true, trim: true },
+    gstin: { type: String, default: "", uppercase: true, trim: true },
+    contactPerson: { type: String, default: "", trim: true },
     phone: { type: String, required: true, trim: true },
-    email: { type: String, required: true, lowercase: true, trim: true },
-    address: { type: String, required: true, trim: true },
+    email: { type: String, default: "", lowercase: true, trim: true },
+    address: { type: String, default: "", trim: true },
     city: { type: String, required: true, trim: true },
     state: { type: String, required: true, trim: true },
     isActive: { type: Boolean, default: true },

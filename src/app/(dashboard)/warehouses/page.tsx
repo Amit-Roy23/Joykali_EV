@@ -6,6 +6,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, StatusBadge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/crud";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { useSession } from "@/components/layout/session";
@@ -272,7 +273,22 @@ function WarehouseForm({ w, onClose, onSaved }: { w: any; onClose: () => void; o
         </label>
       </div>
       {err && <Notice className="mt-3">{err}</Notice>}
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {w._id && (
+          <span className="mr-auto">
+            <DeleteButton
+              kind="warehouse"
+              id={w._id}
+              name={w.name}
+              onDeleted={() => (onClose(), onSaved())}
+              onDeactivate={async () => {
+                await api(`/api/warehouses/${w._id}`, { method: "PATCH", json: { ...v, managerId: v.managerId || null, status: "INACTIVE" } });
+                onClose();
+                onSaved();
+              }}
+            />
+          </span>
+        )}
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>

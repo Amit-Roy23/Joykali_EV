@@ -74,6 +74,11 @@ export interface ISetting extends Document {
     incomeHeads: string[];
   };
   updatedBy?: mongoose.Types.ObjectId;
+  /** Set once by the first-run setup (/setup); the setup page is closed after that. */
+  setupCompletedAt?: Date | null;
+  setupByName?: string;
+  /** Sessions (access tokens) issued before this moment are refused — set at setup so old demo logins end. */
+  sessionsValidAfter?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -172,6 +177,9 @@ const SettingSchema = new Schema<ISetting>(
       incomeHeads: { type: [String], default: ["Interest income", "Scrap sale", "Commission received", "Other income"] },
     },
     updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    setupCompletedAt: { type: Date, default: null },
+    setupByName: { type: String },
+    sessionsValidAfter: { type: Date, default: null },
   },
   { timestamps: true }
 );

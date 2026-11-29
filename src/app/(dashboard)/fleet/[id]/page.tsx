@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/crud";
 import { PageHeader, PageSkeleton } from "@/components/ui/kit";
 import { Modal } from "@/components/ui/modal";
 import { useSession } from "@/components/layout/session";
@@ -80,6 +81,7 @@ export default function FleetVehiclePage() {
               <Button size="sm" variant="outline" onClick={() => update({ status: v.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" })}>
                 {v.status === "ACTIVE" ? "Deactivate" : "Activate"}
               </Button>
+              <DeleteButton kind="fleet" id={v._id} name={v.registrationNo} onDeleted={() => (window.location.href = "/fleet")} onDeactivate={() => update({ status: "INACTIVE" })} />
             </>
           )
         }

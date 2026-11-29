@@ -5,6 +5,8 @@ import { Outlet } from "@/models/Outlet";
 import { User } from "@/models/User";
 import { StockTransfer } from "@/models/StockTransfer";
 import { canSeeOutlet, outletDay } from "@/services/partnerAdminService";
+import { handle } from "@/lib/route";
+import { updateOutlet } from "@/services/masterDataService";
 
 /** Outlet detail with the counter summary of one day (?date=YYYY-MM-DD, IST). */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -26,3 +28,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return failure(e, "Failed to load outlet");
   }
 }
+
+/** Edit an outlet: { name, address, city, pincode, phone, territoryId, managerId, status } */
+export const PUT = handle(async ({ req, user, params }) => updateOutlet(user, params.id, await req.json()));

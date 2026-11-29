@@ -7,12 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { BatteryPanel } from "@/components/batteryPanel";
+import { EditButton } from "@/components/crud";
+import { useSession } from "@/components/layout/session";
 
 export default function VehicleDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const { can } = useSession();
   const { id } = use(params);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +52,23 @@ export default function VehicleDetailPage({
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold font-mono text-slate-900">{vehicle.chassisNumber}</h1>
             <StatusBadge status={vehicle.status} />
+            {can("inventory.manage") && vehicle.status !== "SOLD" && (
+              <EditButton
+                title={`Correct details — ${vehicle.chassisNumber}`}
+                url={`/api/vehicles/${vehicle._id}`}
+                initial={{ chassisNumber: vehicle.chassisNumber, motorNumber: vehicle.motorNumber, batteryNumber: vehicle.batteryNumber, color: vehicle.color, reason: "" }}
+                fields={[
+                  { key: "chassisNumber", label: "Chassis number", upper: true },
+                  { key: "motorNumber", label: "Motor number", upper: true },
+                  { key: "batteryNumber", label: "Battery number", upper: true },
+                  { key: "color", label: "Colour" },
+                  { key: "reason", label: "Why is it being corrected?", hint: "e.g. typing mistake at purchase entry" },
+                ]}
+                note="Only an unsold vehicle can be corrected; the change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."
+                onSaved={() => setTick((t) => t + 1)}
+                label="Correct details"
+              />
+            )}
           </div>
           <p className="text-xs text-slate-500">
             {vehicle.model?.name} ({vehicle.model?.variant}) • Color: {vehicle.color}
