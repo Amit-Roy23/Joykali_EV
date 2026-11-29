@@ -166,6 +166,17 @@ export default function EmployeeDetailPage({
               }
               id="edit-employee"
             />
+            {String(user._id) !== String(session.user?.userId) && (
+              <EditButton
+                title={`Reset password — ${user.name}`}
+                label="Reset password"
+                url={`/api/employees/${user._id}`}
+                initial={{ resetPassword: "" }}
+                fields={[{ key: "resetPassword", label: "Temporary password", hint: "8+ characters with letters and numbers. Tell it to them; they must change it when they sign in. It also unlocks a locked login." }]}
+                onSaved={fetchProfile}
+                id="reset-password"
+              />
+            )}
             <Button size="sm" variant="outline" onClick={() => setPostOpen(true)} className="text-slate-700">
               <BriefcaseBusiness className="w-4 h-4" /> Change post
             </Button>

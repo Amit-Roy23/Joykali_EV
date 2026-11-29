@@ -202,7 +202,11 @@ export async function PUT(
 
       // Password reset by admin
       if (body.resetPassword) {
-        existingUser.passwordHash = await hashPassword(body.resetPassword);
+        const pw = String(body.resetPassword);
+        if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw Object.assign(new Error("Temporary password: at least 8 characters, with letters and numbers"), { status: 400 });
+        existingUser.failedLoginAttempts = 0;
+        existingUser.lockUntil = null;
+        existingUser.passwordHash = await hashPassword(pw);
         existingUser.mustChangePassword = true;
       }
 

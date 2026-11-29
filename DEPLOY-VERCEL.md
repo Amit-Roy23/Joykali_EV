@@ -59,6 +59,12 @@ if a secret is missing, shorter than 32 characters, or still the public developm
 
 ---
 
+### Handover to the client
+
+Add `SETUP_KEY` (a secret, 12+ characters), set `NEXT_PUBLIC_DEMO_MODE=false` and redeploy. The site
+then opens the first-run setup at **/setup** — erase the demo data, enter the company and the owner's
+Admin login. Full steps: **HANDOVER.md**.
+
 ## 3. Create the Vercel project
 
 1. https://vercel.com/new → **Import** the GitHub repository and pick the branch you want live

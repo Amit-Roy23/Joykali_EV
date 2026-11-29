@@ -5,6 +5,7 @@
  * the first Admin account. The Admin must change the password on first login.
  *
  *   pnpm setup:admin --email=you@company.in --password='Str0ng-Pass!' --name="Your Name"
+ *   pnpm setup:admin --password='New-Pass-2026' --reset     (Admin locked out: new password)
  */
 import dotenv from "dotenv";
 dotenv.config();
@@ -29,7 +30,7 @@ async function main() {
   const phone = arg("phone") || "9000000000";
 
   if (!process.env.MONGODB_URI) throw new Error("Set MONGODB_URI in .env (your Atlas connection string) first.");
-  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error("Pass a valid --email=...");
+  if (!process.argv.includes("--reset") && !/^\S+@\S+\.\S+$/.test(email)) throw new Error("Pass a valid --email=...");
   if (password.length < 8) throw new Error("Pass --password=... with at least 8 characters");
 
   useReliableDnsForSrv(process.env.MONGODB_URI);
@@ -58,9 +59,16 @@ async function main() {
     console.log("• Company settings created — update GSTIN, PAN and address in Settings after login");
   }
 
-  const existing = await User.findOne({ role: "ADMIN" }).lean();
-  if (existing) {
-    console.log(`• An Admin already exists (${existing.employeeCode}, ${existing.email}) — nothing changed.`);
+  const existing = await User.findOne({ role: "ADMIN" }).sort({ createdAt: 1 }).lean();
+  if (existing && process.argv.includes("--reset")) {
+    // locked out: give the (first) Admin a new password, to be changed at the next sign-in
+    await User.updateOne(
+      { _id: existing._id },
+      { $set: { passwordHash: await hashPassword(password), mustChangePassword: true, status: "ACTIVE", failedLoginAttempts: 0, lockUntil: null } }
+    );
+    console.log(`• Password reset for ${existing.employeeCode} (${existing.email}) — change it at the next sign-in.`);
+  } else if (existing) {
+    console.log(`• An Admin already exists (${existing.employeeCode}, ${existing.email}) — nothing changed. Add --reset to give it a new password.`);
   } else {
     if (await User.findOne({ email })) throw new Error(`A user with ${email} already exists`);
     const admin = await User.create({
