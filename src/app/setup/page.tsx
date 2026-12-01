@@ -61,15 +61,25 @@ export default function SetupPage() {
     }
   };
 
+  // A second tap / Enter while the first request runs must not start a second setup.
+  const sending = React.useRef(false);
   const finish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setErr(null);
     try {
       setResult(await post("/api/setup/complete", { key, admin: a }));
       setStep("done");
     } catch (e: any) {
+      // finished meanwhile (e.g. by an earlier tap): just go and sign in
+      if (/already been done/i.test(e.message)) {
+        window.location.href = "/login";
+        return;
+      }
       setErr(e.message);
+      sending.current = false;
     } finally {
       setBusy(false);
     }

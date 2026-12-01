@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   const claims = await verifyRefreshToken(token);
   if (!claims) return fail();
   // a session from before the system was set up (or reset) does not carry over
-  if (!(await (await import("@/lib/setupState")).tokenStillValid((claims as any).iat))) return fail();
+  if (!(await (await import("@/lib/setupState")).tokenStillValid((claims as any).iat, (claims as any).userId))) return fail();
 
   await connectToDatabase();
   const user = await User.findById(claims.userId).lean();

@@ -73,6 +73,8 @@ not the demo password.
 
 - *"Setup is not switched on"* — `SETUP_KEY` missing or under 12 characters; add it and redeploy.
 - *"Wrong setup key"* — 5 tries per 15 minutes; check the value in Vercel.
+- *"Setup is already running"* — the button was pressed twice, or setup is still busy. Wait
+  2 minutes and open the site again: either it is done (you get the sign-in page) or you can run it again.
 - *Setup stopped halfway (network)* — open the site again: setup can be repeated until it has
   finished once.
 - *The only Admin lost the password* — from a computer with the database connection (`MONGODB_URI` in

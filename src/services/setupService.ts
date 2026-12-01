@@ -9,6 +9,7 @@ import { clearSetupCache, setupKeyConfigured, setupKeyMatches, setupState } from
 import { RolePermission } from "@/models/RolePermission";
 import { Setting } from "@/models/Setting";
 import { User } from "@/models/User";
+import { SystemState, SYSTEM_STATE_COLLECTION } from "@/models/SystemState";
 import { Department, Shift, Holiday, LeaveType } from "@/models/Hr";
 import { PayoutPlan } from "@/models/PayoutPlan";
 import { ensureAccounts } from "./accountsService";
@@ -93,7 +94,8 @@ async function eraseEverything() {
   const db = mongoose.connection.db!;
   const cols = await db.listCollections({}, { nameOnly: true }).toArray();
   for (const c of cols) {
-    if (c.name.startsWith("system.")) continue;
+    // the setup lock / result must survive the erase
+    if (c.name.startsWith("system.") || c.name === SYSTEM_STATE_COLLECTION) continue;
     await db.collection(c.name).deleteMany({});
   }
   return cols.length;
@@ -147,15 +149,43 @@ async function baseData(companyName: string, byName: string) {
   ]);
 }
 
+const LOCK_STALE_MS = 2 * 60 * 1000; // a Vercel function stops after 60 s, so an older RUNNING lock is from a crashed run
+
+/**
+ * Take the setup lock in the database. Vercel runs many copies of the app, so two clicks (or two
+ * tabs) can reach two different servers at the same moment; only the one that wins this claim may
+ * erase and set up. Returns the run id, or throws when another run is going or setup is done.
+ */
+async function claimSetupLock(): Promise<string> {
+  const runId = new mongoose.Types.ObjectId().toHexString();
+  const now = new Date();
+  try {
+    await SystemState.updateOne(
+      { _id: "setup", $or: [{ status: "FAILED" }, { status: "RUNNING", startedAt: { $lt: new Date(now.getTime() - LOCK_STALE_MS) } }] },
+      { $set: { status: "RUNNING", runId, startedAt: now, error: "" } },
+      { upsert: true }
+    );
+  } catch (e: any) {
+    // duplicate _id: the document exists but is RUNNING (fresh) or DONE
+    if (e?.code !== 11000) throw e;
+  }
+  const st: any = await SystemState.findById("setup").lean();
+  if (st?.status === "DONE") throw new SetupError("Setup has already been done. Sign in as the Admin.", 409);
+  if (st?.runId !== runId) throw new SetupError("Setup is already running (the button was pressed twice?) — wait 2 minutes, then open the site again", 409);
+  return runId;
+}
+
 export async function completeSetup(input: SetupInput) {
   if (!setupKeyConfigured()) throw new SetupError("Setup is not switched on (SETUP_KEY is missing)", 403);
   if (!setupKeyMatches(input?.key)) throw new SetupError("Wrong setup key", 403);
   const { admin } = validate(input);
   if (running) throw new SetupError("Setup is already running — wait a moment", 409);
   running = true;
+  let runId = "";
   try {
     await connectToDatabase();
     if ((await setupState(true)).completed) throw new SetupError("Setup has already been done", 409);
+    runId = await claimSetupLock();
     const prev: any = await Setting.findOne().select("companyName").lean();
     const companyName = String(prev?.companyName || "").trim() || "Joykali EV Mobility";
     const at = new Date();
@@ -175,11 +205,23 @@ export async function completeSetup(input: SetupInput) {
       mustChangePassword: false,
     });
     await ensurePosts(); // links the Admin to the Admin post
-    // every session from before this moment ends (rounded up to the next second — tokens carry whole seconds)
-    const cutoff = new Date(Math.ceil((Date.now() + 1) / 1000) * 1000);
+    // Every session from before setup started ends (tokens carry whole seconds, so the start second).
+    // The erase removed every older login anyway; the new Admin can only sign in after this point.
+    const cutoff = new Date(Math.floor(at.getTime() / 1000) * 1000);
     await Setting.updateOne({}, { $set: { setupCompletedAt: at, setupByName: admin.name, sessionsValidAfter: cutoff } });
+    // the lasting record (never erased): only this run may mark it done
+    const done = await SystemState.updateOne({ _id: "setup", runId, status: "RUNNING" }, { $set: { status: "DONE", completedAt: at, sessionsValidAfter: cutoff, byName: admin.name } });
+    if (!done.modifiedCount) throw new SetupError("Setup was interrupted by another attempt — open the site again", 409);
+    // read it all back before saying "ready"
     clearSetupCache();
+    const check = await setupState(true);
+    const adminOk = await User.exists({ _id: adminUser._id, role: "ADMIN", status: "ACTIVE" });
+    if (!check.completed || !adminOk) throw new SetupError("Setup did not finish properly — open the site and run it again", 500);
     return { ok: true, adminCode: adminUser.employeeCode, adminEmail: adminUser.email };
+  } catch (e: any) {
+    // let it be run again after a failure (but never undo a finished setup)
+    if (runId) await SystemState.updateOne({ _id: "setup", runId, status: "RUNNING" }, { $set: { status: "FAILED", error: String(e?.message || e).slice(0, 300) } }).catch(() => {});
+    throw e;
   } finally {
     running = false;
   }
