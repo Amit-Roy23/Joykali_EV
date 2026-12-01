@@ -15,21 +15,9 @@ export async function GET(req: NextRequest) {
     const auth = await authenticateAndAuthorize(req);
     if (auth.error) return auth.error;
 
-    let setting: any = await Setting.findOne().lean();
-    if (!setting) {
-      const created = await Setting.create({
-        companyName: "Joykali EV Mobility",
-        address: "NH-34, EV Hub, Barasat",
-        city: "Kolkata",
-        state: "West Bengal",
-        pincode: "700124",
-        gstin: "19AAACJ1234F1Z5",
-        pan: "AAACJ1234F",
-        phone: "+91 98765 43210",
-        email: "contact@joykaliev.in",
-      });
-      setting = created.toObject();
-    }
+    // Read only: never create a settings record here (that is the first-run setup's job), and never
+    // with demo values — a missing record shows the empty defaults for the Admin to fill in.
+    const setting: any = (await Setting.findOne().lean()) || new Setting({ companyName: "Joykali EV Mobility" }).toObject();
 
     return jsonResponse(setting);
   } catch (error: any) {

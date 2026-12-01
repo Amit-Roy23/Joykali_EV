@@ -58,7 +58,7 @@ export async function authenticateAndAuthorize(
   }
 
   const user = await verifyAccessToken(token);
-  if (user && !(await (await import("./setupState")).tokenStillValid((user as any).iat))) {
+  if (user && !(await (await import("./setupState")).tokenStillValid((user as any).iat, user.userId))) {
     return { user: null, error: errorResponse("Your session ended when the system was set up — please sign in again", 401) };
   }
   if (!user) {

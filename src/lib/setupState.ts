@@ -1,6 +1,7 @@
 import { timingSafeEqual, createHash } from "crypto";
 import { connectToDatabase } from "./db";
 import { Setting } from "@/models/Setting";
+import { SystemState } from "@/models/SystemState";
 
 /**
  * First-run state. The handover flow: the owner adds SETUP_KEY in Vercel → the site sends everyone to
@@ -28,8 +29,14 @@ export async function setupState(fresh = false) {
   // in the setup route would not reach the others.
   if (!fresh && cache?.completed && Date.now() - cache.at < 30_000) return cache;
   await connectToDatabase();
-  const s: any = await Setting.findOne().select("setupCompletedAt sessionsValidAfter").lean();
-  cache = { at: Date.now(), completed: !!s?.setupCompletedAt, sessionsValidAfter: s?.sessionsValidAfter ? new Date(s.sessionsValidAfter).getTime() : 0 };
+  // The setup record lives in a collection the erase never touches; older systems kept it on Setting.
+  const [st, s]: any[] = await Promise.all([
+    SystemState.findById("setup").lean(),
+    Setting.findOne({ setupCompletedAt: { $ne: null } }).select("setupCompletedAt sessionsValidAfter").lean(),
+  ]);
+  const done = st?.status === "DONE" || !!s?.setupCompletedAt;
+  const after = st?.sessionsValidAfter || s?.sessionsValidAfter;
+  cache = { at: Date.now(), completed: done, sessionsValidAfter: after ? new Date(after).getTime() : 0 };
   return cache;
 }
 
@@ -47,13 +54,24 @@ export async function needsSetup() {
   }
 }
 
-/** A token issued before the last setup belongs to an erased / reset system. iat is in seconds. */
-export async function tokenStillValid(iat?: number) {
+/**
+ * A token issued before the last setup belongs to an erased / reset system. iat is in seconds.
+ * Tokens from the very second setup started are accepted only if their login still exists
+ * (the erase removed every older login; the new Admin is the only one left).
+ */
+export async function tokenStillValid(iat?: number, userId?: string) {
   try {
     const st = await setupState();
     if (!st.sessionsValidAfter) return true;
-    // sessionsValidAfter is on a whole second, after setup finished: a token issued at or after it is new
-    return !!iat && iat * 1000 >= st.sessionsValidAfter;
+    if (!iat) return false;
+    const t = iat * 1000;
+    if (t < st.sessionsValidAfter) return false;
+    if (t < st.sessionsValidAfter + 1000) {
+      if (!userId) return false;
+      const { User } = await import("@/models/User");
+      return !!(await User.exists({ _id: userId, status: "ACTIVE" }).catch(() => null));
+    }
+    return true;
   } catch {
     return true;
   }

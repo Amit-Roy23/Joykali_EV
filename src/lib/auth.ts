@@ -78,7 +78,7 @@ export async function getCurrentUser(): Promise<JWTPayload | null> {
   const token = cookieStore.get(ACCESS_COOKIE_NAME)?.value;
   if (!token) return null;
   const user = await verifyAccessToken(token);
-  if (user && !(await (await import("./setupState")).tokenStillValid((user as any).iat))) return null;
+  if (user && !(await (await import("./setupState")).tokenStillValid((user as any).iat, user.userId))) return null;
   return user;
 }
 
