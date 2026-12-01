@@ -1051,7 +1051,9 @@ async function main() {
   // advances, loans, claims, a resignation and staff targets.
   // ---------------------------------------------------------------------------
   const todayStr = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-  await Setting.updateOne({}, { $set: { hr: { trackingFrom: `${current.period}-01`, latesPerHalfDay: 3, otMultiplier: 2, otEligibleRoles: ["FEC", "OUTLET"], office: { lat: 22.7225, lng: 88.481, radiusM: 300 }, maxAdvancePctOfGross: 50, maxLoanMultipleOfGross: 3, idleLogoutMinutes: 30 } } });
+  const tenBack = new Date(Date.now() + 330 * 60000 - 10 * 86400000).toISOString().slice(0, 10);
+  const punchFrom = tenBack < `${current.period}-01` ? tenBack : `${current.period}-01`;
+  await Setting.updateOne({}, { $set: { hr: { trackingFrom: punchFrom, latesPerHalfDay: 3, otMultiplier: 2, otEligibleRoles: ["FEC", "OUTLET"], office: { lat: 22.7225, lng: 88.481, radiusM: 300 }, maxAdvancePctOfGross: 50, maxLoanMultipleOfGross: 3, idleLogoutMinutes: 30 } } });
   const [depSales, depChannel, depAdmin, depHr, depShowroom] = await Department.create([
     { name: "Sales", code: "SAL", head: bh._id },
     { name: "Channel & Logistics", code: "CHL", head: bh._id },
@@ -1099,14 +1101,21 @@ async function main() {
   const at = (date: string, mins: number) => new Date(Date.parse(`${date}T00:00:00+05:30`) + mins * 60000);
   const holidaySet = new Set((await Holiday.find().lean()).map((h: any) => h.date));
   const punchDocs: any[] = [];
+  // Punches for this month — and, early in a month, the last 10 days too, so there is always
+  // some attendance history (late days, a missed punch to correct) whatever day the seed runs.
+  const punchDates: string[] = [];
+  for (let t = Date.parse(`${punchFrom}T00:00:00Z`); ; t += 86400000) {
+    const ds = new Date(t).toISOString().slice(0, 10);
+    if (ds > todayStr) break;
+    punchDates.push(ds);
+  }
   for (const u of staff as any[]) {
     const sh = String(u.shift || "") === String(showroomShift._id) ? showroomShift : general;
     const start = Number(sh.start.slice(0, 2)) * 60 + Number(sh.start.slice(3));
     const end = Number(sh.end.slice(0, 2)) * 60 + Number(sh.end.slice(3));
     const reliability = u.role === "FEC" ? 0.85 + rand() * 0.12 : 0.97;
-    for (let d = 1; d <= 31; d++) {
-      const date = `${current.period}-${String(d).padStart(2, "0")}`;
-      if (date > todayStr || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).getUTCDate() !== d) break;
+    for (const date of punchDates) {
+      const d = Number(date.slice(8, 10));
       const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
       if (sh.weeklyOffs.includes(dow) || holidaySet.has(date)) continue;
       if (rand() > reliability) continue; // absent
