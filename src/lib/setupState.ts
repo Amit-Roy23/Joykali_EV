@@ -34,10 +34,32 @@ export async function setupState(fresh = false) {
     SystemState.findById("setup").lean(),
     Setting.findOne({ setupCompletedAt: { $ne: null } }).select("setupCompletedAt sessionsValidAfter").lean(),
   ]);
-  const done = st?.status === "DONE" || !!s?.setupCompletedAt;
+  const marked = st?.status === "DONE" || !!s?.setupCompletedAt;
+  // A system with no active Admin is not set up, whatever the mark says (e.g. a setup that two
+  // clicks ran twice at once: one marked it done, the other erased the Admin). Then setup opens
+  // again — still behind the setup key.
+  const { User } = await import("@/models/User");
+  const hasAdmin = marked ? !!(await User.exists({ role: "ADMIN", status: "ACTIVE" })) : false;
+  const done = marked && hasAdmin;
+  if (done) await dropDuplicateSettings();
   const after = st?.sessionsValidAfter || s?.sessionsValidAfter;
   cache = { at: Date.now(), completed: done, sessionsValidAfter: after ? new Date(after).getTime() : 0 };
   return cache;
+}
+
+/**
+ * The same clash could leave two company-settings records; the app must read one. Keep the one that
+ * carries the setup mark (else the newest) and remove the others.
+ */
+async function dropDuplicateSettings() {
+  try {
+    const all: any[] = await Setting.find().select("_id setupCompletedAt updatedAt").sort({ updatedAt: -1 }).lean();
+    if (all.length < 2) return;
+    const keep = all.find((x) => x.setupCompletedAt) || all[0];
+    await Setting.deleteMany({ _id: { $in: all.filter((x) => String(x._id) !== String(keep._id)).map((x) => x._id) } });
+  } catch {
+    // never block a request over this
+  }
 }
 
 export function clearSetupCache() {

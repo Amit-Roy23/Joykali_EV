@@ -159,9 +159,11 @@ const LOCK_STALE_MS = 2 * 60 * 1000; // a Vercel function stops after 60 s, so a
 async function claimSetupLock(): Promise<string> {
   const runId = new mongoose.Types.ObjectId().toHexString();
   const now = new Date();
+  // marked DONE but no active Admin (setupState said "not done"): it may run again
+  const noAdmin = !(await User.exists({ role: "ADMIN", status: "ACTIVE" }));
   try {
     await SystemState.updateOne(
-      { _id: "setup", $or: [{ status: "FAILED" }, { status: "RUNNING", startedAt: { $lt: new Date(now.getTime() - LOCK_STALE_MS) } }] },
+      { _id: "setup", $or: [{ status: "FAILED" }, { status: "RUNNING", startedAt: { $lt: new Date(now.getTime() - LOCK_STALE_MS) } }, ...(noAdmin ? [{ status: "DONE" }] : [])] },
       { $set: { status: "RUNNING", runId, startedAt: now, error: "" } },
       { upsert: true }
     );
@@ -170,7 +172,7 @@ async function claimSetupLock(): Promise<string> {
     if (e?.code !== 11000) throw e;
   }
   const st: any = await SystemState.findById("setup").lean();
-  if (st?.status === "DONE") throw new SetupError("Setup has already been done. Sign in as the Admin.", 409);
+  if (st?.status === "DONE" && st?.runId !== runId) throw new SetupError("Setup has already been done. Sign in as the Admin.", 409);
   if (st?.runId !== runId) throw new SetupError("Setup is already running (the button was pressed twice?) — wait 2 minutes, then open the site again", 409);
   return runId;
 }
