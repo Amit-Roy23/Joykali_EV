@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Label } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice } from "@/components/workflow";
+import { useSession } from "@/components/layout/session";
 
 const WORD: Record<string, string> = { ZONE: "zones", DISTRICT: "districts", AREA: "areas" };
 const ROLE_SAYS: Record<string, string> = {
@@ -145,9 +146,12 @@ export function AssignModal({
   const [error, setError] = useState<string | null>(null);
   const [taken, setTaken] = useState(false);
   const [warn, setWarn] = useState<string[]>([]);
-  useEffect(() => {
+  const loadTree = useCallback(() => {
     api<any[]>("/api/territories").then(setTree).catch((e) => setError(e.message));
   }, []);
+  useEffect(loadTree, [loadTree]);
+  const { can, user: me } = useSession();
+  const canAddArea = kind === "AREA" && (can("network.manage") || me?.role === "ASM");
   const rows = useMemo(() => (tree ? flatten(tree).filter((t) => t.kind === kind) : []), [tree, kind]);
   const groups = useMemo(() => {
     const g = new Map<string, any[]>();
@@ -202,7 +206,11 @@ export function AssignModal({
           {!tree ? (
             <p className="text-sm text-slate-500">Loading…</p>
           ) : rows.length === 0 ? (
-            <Notice tone="info">No {WORD[kind]} exist yet. Add them under Territories first.</Notice>
+            <Notice tone="info">
+              {kind === "AREA"
+                ? `No areas yet. An area is a town or block inside a district (e.g. Bolpur or Suri in Birbhum) that an FSE covers.${canAddArea ? " Add one below." : " Ask the Admin / Business Head to add areas under Territories."}`
+                : `No ${WORD[kind]} exist yet. Add them under Territories first.`}
+            </Notice>
           ) : (
             <div className="max-h-[45vh] space-y-3 overflow-y-auto pr-1">
               {groups
@@ -229,6 +237,17 @@ export function AssignModal({
                   </div>
                 ))}
             </div>
+          )}
+          {canAddArea && tree && (
+            <AddArea
+              tree={tree}
+              districts={manager?.districts || []}
+              managerName={manager?.name}
+              onAdded={(t) => {
+                setPicked((p) => new Set([...p, String(t._id)]));
+                loadTree();
+              }}
+            />
           )}
           <div className="mt-3 space-y-1.5">
             <Label>Note (optional)</Label>
@@ -274,6 +293,78 @@ export function TerritoryTabs() {
           {t.label}
         </Link>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Add an area (town / block) inside a district without leaving the window: limited to the ASM's
+ * districts when the FSE reports to one. The new area is ticked straight away.
+ */
+function AddArea({ tree, districts, managerName, onAdded }: { tree: any[]; districts: string[]; managerName?: string; onAdded: (t: any) => void }) {
+  const all = flatten(tree).filter((t) => t.kind === "DISTRICT");
+  const options = districts.length ? all.filter((d) => districts.includes(String(d._id))) : all;
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ parentId: "", name: "", code: "" });
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  useEffect(() => {
+    if (!f.parentId && options.length) setF((x) => ({ ...x, parentId: String(options[0]._id) }));
+  }, [options, f.parentId]);
+  const suggest = (name: string) => {
+    const d = all.find((x) => String(x._id) === f.parentId);
+    const word = name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim().split(/\s+/).filter(Boolean);
+    const base = word.length > 1 ? word.map((w) => w[0]).join("").slice(0, 4) : (word[0] || "").slice(0, 5);
+    return base ? `${(d?.code || "AR").split("-")[0].slice(0, 4)}-${base}` : "";
+  };
+  if (!options.length) {
+    return <p className="mt-3 text-xs text-amber-700">{managerName ? `${managerName} has no district yet — give the ASM a district first, then add areas in it.` : "Add a district under Territories first."}</p>;
+  }
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    setOk(null);
+    try {
+      const t = await api<any>("/api/territories", { method: "POST", json: { kind: "AREA", parentId: f.parentId, name: f.name, code: f.code } });
+      setOk(`${t.name} added and ticked.`);
+      setF({ ...f, name: "", code: "" });
+      setCodeTouched(false);
+      onAdded(t);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+      {!open ? (
+        <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setOpen(true)} id="add-area-open">
+          + Add a new area{managerName ? ` in ${managerName}'s districts` : ""}
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-700">New area (town / block)</p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1.3fr_0.9fr_auto]">
+            <select id="add-area-district" className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-sm" value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}>
+              {options.map((d) => (
+                <option key={d._id} value={d._id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            <Input id="add-area-name" placeholder="Area name, e.g. Bolpur" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, code: codeTouched ? f.code : suggest(e.target.value) })} />
+            <Input id="add-area-code" placeholder="Code" value={f.code} onChange={(e) => (setCodeTouched(true), setF({ ...f, code: e.target.value.toUpperCase() }))} />
+            <Button type="button" size="sm" className="h-10" disabled={busy || f.name.trim().length < 2 || f.code.trim().length < 2} onClick={save} id="add-area-save">
+              Add
+            </Button>
+          </div>
+          {err && <p className="text-xs text-rose-600">{err}</p>}
+          {ok && <p className="text-xs text-emerald-700">{ok}</p>}
+        </div>
+      )}
     </div>
   );
 }

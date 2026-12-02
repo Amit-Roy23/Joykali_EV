@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await connectToDatabase();
-    const auth = await authenticateAndAuthorize(req, "network.manage");
+    // network.manage, or an ASM adding an area inside their own district (checked in createTerritory)
+    const auth = await authenticateAndAuthorize(req, "network.view");
     if (auth.error) return auth.error;
     return jsonResponse(await createTerritory(auth.user, await req.json()), undefined, 201);
   } catch (e) {
