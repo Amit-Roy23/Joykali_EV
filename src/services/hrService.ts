@@ -253,17 +253,30 @@ export async function punch(
   const hasLoc =
     Number.isFinite(input.lat) && Number.isFinite(input.lng) && Math.abs(input.lat!) <= 90 && Math.abs(input.lng!) <= 180 && !(input.lat === 0 && input.lng === 0);
   if (!hasLoc) throw new HrError("Allow location access so your punch can be recorded with where you are");
-  if ((input.accuracy ?? 0) > 1000) throw new HrError("Your location is too imprecise (over 1 km). Move to open sky and try again.");
-  let distance: number | null = null;
-  if (cfg.office?.lat != null && cfg.office?.lng != null) {
-    distance = distanceM({ lat: input.lat!, lng: input.lng! }, { lat: cfg.office.lat, lng: cfg.office.lng });
-    if (me.attendanceMode === "OFFICE" && distance > (cfg.office.radiusM || 200)) {
-      throw new HrError(`You are ${distance} m from the office; office staff must punch within ${cfg.office.radiusM || 200} m`);
-    }
+  // Phones give 5–50 m; a laptop / desktop on Wi-Fi often only 1–3 km. Accept up to 5 km and keep
+  // the accuracy with the punch; beyond that the place cannot be told at all.
+  const accuracy = Math.max(0, Math.round(Number(input.accuracy) || 0));
+  if (accuracy > 5000) {
+    throw new HrError(`Your device can only tell your location to within ${(accuracy / 1000).toFixed(1)} km. Turn on GPS / precise location (or punch from your phone) and try again.`);
   }
   const radius = cfg.office?.radiusM || 200;
+  let distance: number | null = null;
+  // Distance after giving the benefit of the location's own error margin (at most 1.5 km).
+  let nearest: number | null = null;
+  if (cfg.office?.lat != null && cfg.office?.lng != null) {
+    distance = distanceM({ lat: input.lat!, lng: input.lng! }, { lat: cfg.office.lat, lng: cfg.office.lng });
+    nearest = Math.max(0, distance - Math.min(accuracy, 1500));
+    if (me.attendanceMode === "OFFICE" && nearest > radius) {
+      const far = distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${distance} m`;
+      throw new HrError(
+        `You are about ${far} from the office (location accurate to ±${accuracy} m); office staff must punch within ${radius} m. ` +
+          (accuracy > radius ? "Turn on GPS / precise location or punch from your phone. " : "") +
+          "If you are working outside today, ask HR to set your attendance mode to Office + field."
+      );
+    }
+  }
   // Where the punch happened: inside the office radius = office, anywhere else = field.
-  const place: "OFFICE" | "FIELD" = distance != null && distance <= radius ? "OFFICE" : me.attendanceMode === "OFFICE" && distance == null ? "OFFICE" : "FIELD";
+  const place: "OFFICE" | "FIELD" = nearest != null && nearest <= radius ? "OFFICE" : me.attendanceMode === "OFFICE" && distance == null ? "OFFICE" : "FIELD";
   // Hybrid staff (e.g. Business Head): office punch needs no selfie; a field punch does.
   const needsPhoto = me.attendanceMode === "FIELD" || !me.attendanceMode || (me.attendanceMode === "HYBRID" && place === "FIELD");
   if (needsPhoto && !input.photo) {
@@ -276,8 +289,12 @@ export async function punch(
     );
   }
   if (input.photo) {
-    if (input.photo.data.length > 2 * 1024 * 1024) throw new HrError("Photo larger than 2 MB");
-    if (!/^image\/(jpeg|png|webp)$/.test(input.photo.type)) throw new HrError("The photo must be a JPG, PNG or WebP image");
+    // The app shrinks the selfie to a small JPG; an unconverted phone photo (HEIC / large) is still accepted.
+    if (input.photo.data.length > 8 * 1024 * 1024) throw new HrError("Photo larger than 8 MB — take the selfie again");
+    const t = (input.photo.type || "").toLowerCase();
+    const okType = /^image\/(jpeg|jpg|png|webp|heic|heif)$/.test(t) || (!t && /\.(jpe?g|png|webp|heic|heif)$/i.test(input.photo.name || ""));
+    if (!okType) throw new HrError("The selfie must be a photo (JPG, PNG, WebP or HEIC)");
+    if (!t) input.photo.type = /\.png$/i.test(input.photo.name) ? "image/png" : /\.webp$/i.test(input.photo.name) ? "image/webp" : /\.hei[cf]$/i.test(input.photo.name) ? "image/heic" : "image/jpeg";
   }
   const lastToday: any = await AttendancePunch.findOne({ employee: oid(user.userId), date }).sort({ at: -1 }).lean();
   if (lastToday && +now - +new Date(lastToday.at) < 60000) throw new HrError("You just punched — wait a minute before punching again", 409);
@@ -293,7 +310,7 @@ export async function punch(
     date,
     type,
     source: input.photo ? "MOBILE" : "WEB",
-    location: { lat: input.lat!, lng: input.lng!, accuracy: input.accuracy },
+    location: { lat: input.lat!, lng: input.lng!, accuracy },
     distanceM: distance,
     place,
     photo: photoId,

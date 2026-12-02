@@ -11,6 +11,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/settings")
@@ -35,16 +36,18 @@ export default function SettingsPage() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        alert(data.error || "Failed to update settings");
+        setSaveError(data.error || "Failed to update settings");
         setSaving(false);
         return;
       }
+      setSaveError(null);
+      if (data.data) setSettings(data.data);
 
       setSaving(false);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (err: any) {
-      alert(err.message);
+      setSaveError(err.message);
       setSaving(false);
     }
   };
@@ -75,7 +78,7 @@ export default function SettingsPage() {
             <CardTitle className="text-sm">Company Legal Profile</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Company Name *</Label>
                 <Input
@@ -95,7 +98,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <Label>GSTIN *</Label>
                 <Input
@@ -124,7 +127,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Official Phone</Label>
                 <Input
@@ -145,15 +148,39 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <Label>Head Office Address</Label>
+              <Label>Head Office Address *</Label>
               <Input
+                id="set-address"
                 value={settings.address || ""}
                 onChange={(e) => setSettings({ ...settings, address: e.target.value })}
                 className="mt-1"
+                placeholder="Building, road, locality"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <Label>City *</Label>
+                <Input id="set-city" value={settings.city || ""} onChange={(e) => setSettings({ ...settings, city: e.target.value })} className="mt-1" />
+              </div>
+              <div>
+                <Label>State *</Label>
+                <Input id="set-state" value={settings.state || ""} onChange={(e) => setSettings({ ...settings, state: e.target.value })} className="mt-1" />
+              </div>
+              <div>
+                <Label>PIN code *</Label>
+                <Input
+                  id="set-pincode"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={settings.pincode || ""}
+                  onChange={(e) => setSettings({ ...settings, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                  className="mt-1"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Website (printed on invoices)</Label>
                 <Input value={settings.website || ""} onChange={(e) => setSettings({ ...settings, website: e.target.value })} className="mt-1" />
@@ -198,7 +225,7 @@ export default function SettingsPage() {
             <CardTitle className="text-sm">Statutory Deduction Rules</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <Label>Employee PF Rate (%)</Label>
                 <Input
@@ -258,9 +285,11 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {saveError && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 ring-1 ring-rose-200">{saveError}</p>}
         <div className="flex justify-end">
           <Button
             type="submit"
+            id="settings-save"
             disabled={saving}
             className="bg-brand-600 hover:bg-brand-500 text-white min-w-36"
           >

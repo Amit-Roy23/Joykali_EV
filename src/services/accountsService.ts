@@ -864,3 +864,65 @@ export async function accountsOverview() {
   ]);
   return { today: t, fy, balances, payouts, pnlMonth, pendingApproval };
 }
+
+/* ------------------------------------------------------------------ */
+/* Opening balances                                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every cash / bank account with its opening balance and date, the first entry after it, the
+ * balance today, and any entries dated BEFORE the opening date (those are left out of the books).
+ */
+export async function openingBalances() {
+  const { list } = await defaults();
+  const lines = await moneyLines(today());
+  return list.map((a: any) => {
+    const mine = lines.filter((l) => l.account === String(a._id));
+    const after = mine.filter((l) => l.date >= a.openingDate);
+    const before = mine.filter((l) => l.date < a.openingDate);
+    return {
+      _id: a._id,
+      name: a.name,
+      kind: a.kind,
+      bankName: a.bankName,
+      accountNo: a.accountNo,
+      status: a.status,
+      isDefault: a.isDefault,
+      openingBalance: a.openingBalance,
+      openingDate: a.openingDate,
+      firstEntry: after.length ? after.reduce((m, l) => (l.date < m ? l.date : m), after[0].date) : null,
+      entries: after.length,
+      entriesBefore: before.length,
+      balance: a.openingBalance + after.reduce((s, l) => s + l.inflow - l.outflow, 0),
+    };
+  });
+}
+
+/**
+ * Set the balance an account had on its start date (cash counted in the box / bank statement
+ * balance). The date cannot be moved past an entry already recorded in that account, or that entry
+ * would drop out of the book.
+ */
+export async function setOpeningBalance(user: JWTPayload, id: string, input: { openingRupees: number | string; openingDate: string; note?: string }) {
+  if (!mongoose.isValidObjectId(id)) throw new AccountsError("Account not found", 404);
+  const a = await MoneyAccount.findById(id);
+  if (!a) throw new AccountsError("Account not found", 404);
+  const amount = Number(input.openingRupees);
+  if (input.openingRupees === "" || !Number.isFinite(amount)) throw new AccountsError("Enter the opening balance (0 if none)");
+  if (a.kind === "CASH" && amount < 0) throw new AccountsError("Cash in hand cannot be negative");
+  if (Math.abs(amount) > 1e10) throw new AccountsError("Opening balance looks wrong");
+  const date = String(input.openingDate || "");
+  if (!YMD.test(date)) throw new AccountsError("Choose the opening date");
+  if (date > today()) throw new AccountsError("The opening date cannot be in the future");
+  const mine = (await moneyLines(today())).filter((l) => l.account === String(a._id));
+  const earliest = mine.reduce<string | null>((m, l) => (!m || l.date < m ? l.date : m), null);
+  if (earliest && date > earliest) {
+    throw new AccountsError(`${a.name} already has an entry on ${earliest} — the opening date must be on or before it`, 409);
+  }
+  const before = { openingBalance: a.openingBalance, openingDate: a.openingDate };
+  a.openingBalance = toPaise(amount);
+  a.openingDate = date;
+  await a.save();
+  await logAudit({ user, action: "UPDATE", resource: "ACCOUNTS", resourceId: String(a._id), before, after: { account: a.name, openingBalance: a.openingBalance, openingDate: date, note: input.note } });
+  return a;
+}

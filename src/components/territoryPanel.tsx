@@ -10,11 +10,12 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Label } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice } from "@/components/workflow";
+import { useSession } from "@/components/layout/session";
 
 const WORD: Record<string, string> = { ZONE: "zones", DISTRICT: "districts", AREA: "areas" };
 const ROLE_SAYS: Record<string, string> = {
   ASM: "An Area Sales Manager covers one or more districts. Each district has one ASM.",
-  FEC: "A Field Sales Executive covers one or more areas inside their ASM's districts.",
+  FEC: "A Field Sales Executive covers whole districts, or chosen areas (towns / blocks) inside them — within their ASM's districts. Several FSEs can share a district.",
   BUSINESS_HEAD: "The Business Head can be given the zones they look after.",
 };
 
@@ -70,18 +71,18 @@ export function TerritoryPanel({ employeeId, role, name }: { employeeId: string;
       </CardHeader>
       <CardContent className="space-y-3">
         {current.length === 0 ? (
-          <p className="text-sm text-amber-700">No {WORD[d.kind]} assigned yet. {d.canAssign ? "Use Assign to set where this person works." : ""}</p>
+          <p className="text-sm text-amber-700">No {d.kind === "AREA" ? "district or area" : WORD[d.kind]} assigned yet. {d.canAssign ? "Use Assign to set where this person works." : ""}</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {current.map((t: any) => (
               <span key={t._id} className="rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs ring-1 ring-brand-100">
-                <span className="font-semibold text-brand-900">{t.name}</span> <span className="font-mono text-[10px] text-slate-500">{t.code}</span>
+                <span className="font-semibold text-brand-900">{d.kind === "AREA" && t.kind === "DISTRICT" ? `${t.name} (whole district)` : t.name}</span> <span className="font-mono text-[10px] text-slate-500">{t.code}</span>
                 {since(t._id) && <span className="block text-[10px] text-slate-500">since {dt(since(t._id))}</span>}
               </span>
             ))}
           </div>
         )}
-        {d.manager && <p className="text-xs text-slate-500">Reports to {d.manager.name} (ASM) — areas must be inside that ASM&apos;s districts.</p>}
+        {d.manager && <p className="text-xs text-slate-500">Reports to {d.manager.name} (ASM) — districts / areas must be inside that ASM&apos;s districts.</p>}
         {showHistory && (
           <div className="overflow-x-auto rounded-lg ring-1 ring-slate-100">
             <table className="w-full text-xs">
@@ -145,10 +146,18 @@ export function AssignModal({
   const [error, setError] = useState<string | null>(null);
   const [taken, setTaken] = useState(false);
   const [warn, setWarn] = useState<string[]>([]);
-  useEffect(() => {
+  const loadTree = useCallback(() => {
     api<any[]>("/api/territories").then(setTree).catch((e) => setError(e.message));
   }, []);
-  const rows = useMemo(() => (tree ? flatten(tree).filter((t) => t.kind === kind) : []), [tree, kind]);
+  useEffect(loadTree, [loadTree]);
+  const { can, user: me } = useSession();
+  const canAddArea = kind === "AREA" && (can("network.manage") || me?.role === "ASM");
+  // FSE (kind AREA): whole districts are offered too, each followed by its areas.
+  const fseMode = kind === "AREA";
+  const rows = useMemo(
+    () => (tree ? flatten(tree).filter((t) => t.kind === kind || (fseMode && t.kind === "DISTRICT")).map((t) => (t.kind === "DISTRICT" ? { ...t, district: t.name, districtId: String(t._id) } : t)) : []),
+    [tree, kind, fseMode]
+  );
   const groups = useMemo(() => {
     const g = new Map<string, any[]>();
     const needle = q.trim().toLowerCase();
@@ -158,13 +167,22 @@ export function AssignModal({
       if (!g.has(key)) g.set(key, []);
       g.get(key)!.push(t);
     }
+    // the whole-district choice first in its group
+    for (const list of g.values()) list.sort((a, b) => Number(b.kind === "DISTRICT") - Number(a.kind === "DISTRICT"));
     return [...g.entries()];
   }, [rows, q, kind]);
   const allowed = (t: any) => kind !== "AREA" || !manager || manager.districts.length === 0 || manager.districts.includes(t.districtId);
+  // an area is already covered when its whole district is picked
+  const inPickedDistrict = (t: any) => fseMode && t.kind === "AREA" && picked.has(String(t.districtId));
   const toggle = (id: string) => {
     const n = new Set(picked);
     if (n.has(id)) n.delete(id);
-    else n.add(id);
+    else {
+      n.add(id);
+      // picking a whole district replaces its single areas
+      const t = rows.find((r) => String(r._id) === id);
+      if (fseMode && t?.kind === "DISTRICT") rows.filter((r) => r.kind === "AREA" && r.districtId === id).forEach((r) => n.delete(String(r._id)));
+    }
     setPicked(n);
     setTaken(false);
   };
@@ -184,9 +202,9 @@ export function AssignModal({
     }
   };
   return (
-    <Modal isOpen onClose={onClose} title={`${kind === "AREA" ? "Areas" : kind === "DISTRICT" ? "Districts" : "Zones"} for ${name}`} maxWidth="2xl">
+    <Modal isOpen onClose={onClose} title={`${kind === "AREA" ? "Districts / areas" : kind === "DISTRICT" ? "Districts" : "Zones"} for ${name}`} maxWidth="2xl">
       <p className="mb-3 text-xs text-slate-600">{ROLE_SAYS[role]}</p>
-      {manager && manager.districts.length > 0 && <p className="mb-3 text-xs text-brand-700">Showing areas of {manager.name}&apos;s districts first; others are greyed out.</p>}
+      {manager && manager.districts.length > 0 && <p className="mb-3 text-xs text-brand-700">Showing {manager.name}&apos;s districts first; others are greyed out.</p>}
       {warn.length > 0 ? (
         <>
           <Notice tone="warning">
@@ -198,11 +216,15 @@ export function AssignModal({
         </>
       ) : (
         <>
-          <Input placeholder={`Search ${WORD[kind]}…`} value={q} onChange={(e) => setQ(e.target.value)} className="mb-3" />
+          <Input placeholder={`Search ${fseMode ? "districts or areas" : WORD[kind]}…`} value={q} onChange={(e) => setQ(e.target.value)} className="mb-3" />
           {!tree ? (
             <p className="text-sm text-slate-500">Loading…</p>
           ) : rows.length === 0 ? (
-            <Notice tone="info">No {WORD[kind]} exist yet. Add them under Territories first.</Notice>
+            <Notice tone="info">
+              {kind === "AREA"
+                ? `No districts yet. Add zones and districts under Territories first.`
+                : `No ${WORD[kind]} exist yet. Add them under Territories first.`}
+            </Notice>
           ) : (
             <div className="max-h-[45vh] space-y-3 overflow-y-auto pr-1">
               {groups
@@ -214,12 +236,15 @@ export function AssignModal({
                       {list.map((t: any) => {
                         const id = String(t._id);
                         const others = (t.staff || []).filter((s: any) => String(s._id) !== employeeId && s.role === role);
-                        const ok = allowed(t);
+                        const covered = inPickedDistrict(t);
+                        const ok = allowed(t) && !covered;
+                        const whole = fseMode && t.kind === "DISTRICT";
                         return (
-                          <label key={id} className={cn("flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2 text-xs ring-1", picked.has(id) ? "bg-brand-50 ring-brand-300" : "ring-slate-200", !ok && "opacity-50")}>
-                            <input type="checkbox" className="mt-0.5" checked={picked.has(id)} disabled={!ok && !picked.has(id)} onChange={() => toggle(id)} data-code={t.code} />
+                          <label key={id} className={cn("flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2 text-xs ring-1", picked.has(id) ? "bg-brand-50 ring-brand-300" : "ring-slate-200", !ok && "opacity-50", whole && "sm:col-span-2")}>
+                            <input type="checkbox" className="mt-0.5" checked={picked.has(id) || covered} disabled={(!ok && !picked.has(id)) || covered} onChange={() => toggle(id)} data-code={t.code} data-kind={t.kind} />
                             <span className="min-w-0">
-                              <span className="font-semibold text-slate-900">{t.name}</span> <span className="font-mono text-[10px] text-slate-500">{t.code}</span>
+                              <span className="font-semibold text-slate-900">{whole ? `Whole ${t.name} district` : t.name}</span> <span className="font-mono text-[10px] text-slate-500">{t.code}</span>
+                              {covered && <span className="block text-[11px] text-brand-700">Included — the whole district is chosen</span>}
                               {others.length > 0 && <span className="block text-[11px] text-slate-500">{kind === "AREA" ? "Also: " : "Now with "}{others.map((s: any) => s.name).join(", ")}</span>}
                             </span>
                           </label>
@@ -229,6 +254,17 @@ export function AssignModal({
                   </div>
                 ))}
             </div>
+          )}
+          {canAddArea && tree && (
+            <AddArea
+              tree={tree}
+              districts={manager?.districts || []}
+              managerName={manager?.name}
+              onAdded={(t) => {
+                setPicked((p) => new Set([...p, String(t._id)]));
+                loadTree();
+              }}
+            />
           )}
           <div className="mt-3 space-y-1.5">
             <Label>Note (optional)</Label>
@@ -274,6 +310,78 @@ export function TerritoryTabs() {
           {t.label}
         </Link>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Add an area (town / block) inside a district without leaving the window: limited to the ASM's
+ * districts when the FSE reports to one. The new area is ticked straight away.
+ */
+function AddArea({ tree, districts, managerName, onAdded }: { tree: any[]; districts: string[]; managerName?: string; onAdded: (t: any) => void }) {
+  const all = flatten(tree).filter((t) => t.kind === "DISTRICT");
+  const options = districts.length ? all.filter((d) => districts.includes(String(d._id))) : all;
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ parentId: "", name: "", code: "" });
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  useEffect(() => {
+    if (!f.parentId && options.length) setF((x) => ({ ...x, parentId: String(options[0]._id) }));
+  }, [options, f.parentId]);
+  const suggest = (name: string) => {
+    const d = all.find((x) => String(x._id) === f.parentId);
+    const word = name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim().split(/\s+/).filter(Boolean);
+    const base = word.length > 1 ? word.map((w) => w[0]).join("").slice(0, 4) : (word[0] || "").slice(0, 5);
+    return base ? `${(d?.code || "AR").split("-")[0].slice(0, 4)}-${base}` : "";
+  };
+  if (!options.length) {
+    return <p className="mt-3 text-xs text-amber-700">{managerName ? `${managerName} has no district yet — give the ASM a district first, then add areas in it.` : "Add a district under Territories first."}</p>;
+  }
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    setOk(null);
+    try {
+      const t = await api<any>("/api/territories", { method: "POST", json: { kind: "AREA", parentId: f.parentId, name: f.name, code: f.code } });
+      setOk(`${t.name} added and ticked.`);
+      setF({ ...f, name: "", code: "" });
+      setCodeTouched(false);
+      onAdded(t);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
+      {!open ? (
+        <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setOpen(true)} id="add-area-open">
+          + Add a new area{managerName ? ` in ${managerName}'s districts` : ""}
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-slate-700">New area (town / block)</p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_1.3fr_0.9fr_auto]">
+            <select id="add-area-district" className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-sm" value={f.parentId} onChange={(e) => setF({ ...f, parentId: e.target.value })}>
+              {options.map((d) => (
+                <option key={d._id} value={d._id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+            <Input id="add-area-name" placeholder="Area name, e.g. Bolpur" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, code: codeTouched ? f.code : suggest(e.target.value) })} />
+            <Input id="add-area-code" placeholder="Code" value={f.code} onChange={(e) => (setCodeTouched(true), setF({ ...f, code: e.target.value.toUpperCase() }))} />
+            <Button type="button" size="sm" className="h-10" disabled={busy || f.name.trim().length < 2 || f.code.trim().length < 2} onClick={save} id="add-area-save">
+              Add
+            </Button>
+          </div>
+          {err && <p className="text-xs text-rose-600">{err}</p>}
+          {ok && <p className="text-xs text-emerald-700">{ok}</p>}
+        </div>
+      )}
     </div>
   );
 }

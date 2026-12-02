@@ -19,7 +19,9 @@ export interface IStockMovement extends Document {
     | "PARTNER_RETAIL"
     | "WAREHOUSE_TRANSFER"
     | "BATTERY_REMOVED"
-    | "BATTERY_REFITTED";
+    | "BATTERY_REFITTED"
+    | "OPENING"
+    | "ADJUSTMENT";
   fromLocation: string;
   toLocation: string;
   performedBy: mongoose.Types.ObjectId;
@@ -34,7 +36,7 @@ const StockMovementSchema = new Schema<IStockMovement>(
     movementType: {
       type: String,
       required: true,
-      enum: ["INWARD", "DEALER_ALLOCATION", "TRANSFER", "SALE", "RETURN", "DO_RESERVE", "DO_RELEASE", "DISPATCH", "DELIVERY", "SHORTAGE", "OUTLET_TRANSFER", "NETWORK_SALE", "NETWORK_RECEIPT", "PARTNER_RETAIL", "WAREHOUSE_TRANSFER", "BATTERY_REMOVED", "BATTERY_REFITTED"],
+      enum: ["INWARD", "DEALER_ALLOCATION", "TRANSFER", "SALE", "RETURN", "DO_RESERVE", "DO_RELEASE", "DISPATCH", "DELIVERY", "SHORTAGE", "OUTLET_TRANSFER", "NETWORK_SALE", "NETWORK_RECEIPT", "PARTNER_RETAIL", "WAREHOUSE_TRANSFER", "BATTERY_REMOVED", "BATTERY_REFITTED", "OPENING", "ADJUSTMENT"],
       index: true,
     },
     fromLocation: { type: String, required: true },

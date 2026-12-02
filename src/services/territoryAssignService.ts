@@ -11,7 +11,8 @@ import { notifyUsers } from "./notificationService";
 /**
  * Area assignment for the field team.
  *  - An ASM covers one or more DISTRICTS (one ASM per district).
- *  - An FSE covers one or more AREAS, which must lie inside their ASM's districts.
+ *  - An FSE covers whole DISTRICTS and / or AREAS, all inside their ASM's districts. Several FSEs
+ *    may share a district (only an ASM's district has a single holder).
  *  - A Business Head may be given ZONES.
  * Every change opens / closes a dated spell in TerritoryAssignment, so "who worked
  * where, when" can always be answered later.
@@ -71,9 +72,10 @@ export async function assignTerritories(
 
     const terrs = await Territory.find({ _id: { $in: ids }, isActive: true }).session(session).lean();
     if (terrs.length !== ids.length) throw err("One of the chosen territories does not exist or is closed");
-    const wrong = terrs.filter((t) => t.kind !== kind);
+    // An FSE may be given whole districts as well as areas.
+    const wrong = terrs.filter((t) => t.kind !== kind && !(emp.role === "FEC" && t.kind === "DISTRICT"));
     if (wrong.length) {
-      throw err(`${emp.role === "FEC" ? "An FSE" : emp.role === "ASM" ? "An ASM" : "The Business Head"} is given ${KIND_WORD[kind]} — ${wrong.map((t) => t.name).join(", ")} ${wrong.length > 1 ? "are" : "is a"} ${wrong.length > 1 ? KIND_WORD[wrong[0].kind] : wrong[0].kind.toLowerCase()}`);
+      throw err(`${emp.role === "FEC" ? "An FSE" : emp.role === "ASM" ? "An ASM" : "The Business Head"} is given ${emp.role === "FEC" ? "districts or areas" : KIND_WORD[kind]} — ${wrong.map((t) => t.name).join(", ")} ${wrong.length > 1 ? "are" : "is a"} ${wrong.length > 1 ? KIND_WORD[wrong[0].kind] : wrong[0].kind.toLowerCase()}`);
     }
 
     const warnings: string[] = [];
@@ -82,8 +84,12 @@ export async function assignTerritories(
     if (emp.role === "FEC") {
       const md = await managerDistricts(emp);
       if (user.role === "ASM" && !md) throw err("Assign your own districts first (ask the Business Head), then give areas to your FSEs");
+      // a whole district already covers its areas
+      const both = terrs.filter((t) => t.kind === "AREA" && ids.includes(String(t.parent)));
+      if (both.length) throw err(`${both.map((t) => t.name).join(", ")} ${both.length > 1 ? "are" : "is"} inside a district already chosen as a whole — choose either the district or its areas`);
+      const districtOf = (t: any) => String(t.kind === "DISTRICT" ? t._id : t.parent);
       if (md) {
-        const outside = terrs.filter((t) => !md.districts.includes(String(t.parent)));
+        const outside = terrs.filter((t) => !md.districts.includes(districtOf(t)));
         if (outside.length) {
           const names = (await Territory.find({ _id: { $in: md.districts } }).select("name").lean()).map((d) => d.name);
           throw err(`${outside.map((t) => t.name).join(", ")} ${outside.length > 1 ? "are" : "is"} outside ${md.manager.name}'s districts (${names.join(", ")}). Give the ASM that district first, or move the FSE to the right ASM.`);
@@ -92,7 +98,7 @@ export async function assignTerritories(
     }
 
     // District / zone: one holder at a time.
-    if (kind !== "AREA" && ids.length) {
+    if (emp.role !== "FEC" && ids.length) {
       const holders = await User.find({ _id: { $ne: emp._id }, role: emp.role, status: "ACTIVE", territories: { $in: ids } })
         .select("name territories")
         .session(session);
@@ -116,8 +122,8 @@ export async function assignTerritories(
     // ASM giving up a district: FSEs below with areas there are now outside it.
     if (emp.role === "ASM" && removed.length) {
       const areas = await Territory.find({ parent: { $in: removed } }).select("_id").session(session).lean();
-      const fses = await User.find({ reportsTo: emp._id, role: "FEC", status: "ACTIVE", territories: { $in: areas.map((a) => a._id) } }).select("name").session(session).lean();
-      if (fses.length) warnings.push(`${fses.map((f) => f.name).join(", ")} still ${fses.length > 1 ? "have" : "has"} areas in the district(s) removed — reassign them.`);
+      const fses = await User.find({ reportsTo: emp._id, role: "FEC", status: "ACTIVE", territories: { $in: [...areas.map((a) => a._id), ...removed.map((x) => new mongoose.Types.ObjectId(x))] } }).select("name").session(session).lean();
+      if (fses.length) warnings.push(`${fses.map((f) => f.name).join(", ")} still ${fses.length > 1 ? "work" : "works"} in the district(s) removed — reassign them.`);
     }
 
     await closeSpells(emp._id, removed, user.name, input.note || "", session);
@@ -237,7 +243,7 @@ export async function territoryTeam(user: JWTPayload) {
       .filter((f) => sid(f.reportsTo) === String(a._id))
       .map((f) => {
         const fp: any = person(f);
-        fp.outside = fp.territories.filter((t: any) => !districtIds.includes(String(t.parent))).map((t: any) => t.name);
+        fp.outside = fp.territories.filter((t: any) => !districtIds.includes(String(t.kind === "DISTRICT" ? t._id : t.parent))).map((t: any) => t.name);
         return fp;
       });
     return { ...p, fses: members };
@@ -250,6 +256,8 @@ export async function territoryTeam(user: JWTPayload) {
 
   const coveredDistricts = new Set(asms.flatMap((a) => (a.territories || []).map(String)));
   const coveredAreas = new Set(fses.flatMap((f) => (f.territories || []).map(String)));
+  // an area is covered when an FSE has it, or has its whole district
+  const fseDistricts = coveredAreas;
   const scopeDistricts = user.role === "ASM" ? new Set(teams.flatMap((t) => t.territories.map((x: any) => String(x._id)))) : null;
   const districts = terrs.filter((t) => t.kind === "DISTRICT" && (!scopeDistricts || scopeDistricts.has(String(t._id))));
   const districtName = (id: any) => (tById.get(String(id)) as any)?.name || "";
@@ -261,7 +269,7 @@ export async function territoryTeam(user: JWTPayload) {
     gaps: {
       districtsWithoutAsm: user.role === "ASM" ? [] : districts.filter((d) => !coveredDistricts.has(String(d._id))).map((d) => brief(d._id)),
       areasWithoutFse: terrs
-        .filter((t) => t.kind === "AREA" && districts.some((d) => String(d._id) === String(t.parent)) && !coveredAreas.has(String(t._id)))
+        .filter((t) => t.kind === "AREA" && districts.some((d) => String(d._id) === String(t.parent)) && !coveredAreas.has(String(t._id)) && !fseDistricts.has(String(t.parent)))
         .map((t) => ({ ...brief(t._id), district: districtName(t.parent) })),
       fsesWithoutArea: [...teams.flatMap((t) => t.fses), ...otherFses].filter((f: any) => !f.territories.length).map((f: any) => ({ _id: f._id, name: f.name, employeeCode: f.employeeCode })),
       areasOutsideAsm: teams.flatMap((t) => t.fses.filter((f: any) => f.outside.length).map((f: any) => ({ _id: f._id, name: f.name, asm: t.name, areas: f.outside }))),

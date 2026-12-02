@@ -350,7 +350,13 @@ export async function settleCommission(user: JWTPayload, targetId: string) {
 const PARENT_KIND: Record<TerritoryKind, TerritoryKind | null> = { ZONE: null, DISTRICT: "ZONE", AREA: "DISTRICT" };
 
 export async function createTerritory(user: JWTPayload, input: { kind: TerritoryKind; name: string; code: string; parentId?: string; state?: string }) {
-  if (!(await hasPermission(user.role, "network.manage"))) throw new NetworkError("You cannot edit territories", 403);
+  const manager = await hasPermission(user.role, "network.manage");
+  // An ASM may add areas inside their own districts (so they can give areas to their FSEs).
+  let asmOwnDistrict = false;
+  if (!manager && user.role === "ASM" && input.kind === "AREA" && mongoose.isValidObjectId(input.parentId)) {
+    asmOwnDistrict = !!(await User.exists({ _id: user.userId, territories: input.parentId }));
+  }
+  if (!manager && !asmOwnDistrict) throw new NetworkError(user.role === "ASM" ? "You can add areas only inside your own districts" : "You cannot edit territories", 403);
   if (!["ZONE", "DISTRICT", "AREA"].includes(input.kind)) throw new NetworkError("Choose zone, district or area");
   if (!input.name?.trim() || !input.code?.trim()) throw new NetworkError("Name and code are required");
   if (!/^[A-Z0-9-]{2,16}$/i.test(input.code.trim())) throw new NetworkError("Code: 2–16 letters, digits or dashes");

@@ -24,6 +24,9 @@ export interface IVehicle {
   sale?: mongoose.Types.ObjectId | null;
   /** Battery taken off (vehicle sold without battery) — the battery is in item stock. */
   batteryRemoved?: boolean;
+  /** Entered as opening stock (no supplier invoice): cost per unit in paise, ex-GST, and the date. */
+  openingCost?: number | null;
+  openingDate?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -58,6 +61,8 @@ const VehicleSchema = new Schema<IVehicle>(
     purchase: { type: Schema.Types.ObjectId, ref: "Purchase", default: null },
     sale: { type: Schema.Types.ObjectId, ref: "Sale", default: null },
     batteryRemoved: { type: Boolean, default: false },
+    openingCost: { type: Number, default: null },
+    openingDate: { type: String, default: null },
   },
   { timestamps: true }
 );

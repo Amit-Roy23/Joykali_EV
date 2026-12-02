@@ -56,23 +56,15 @@ export function structureBreakup(struct: any, setup: SalarySetup) {
   };
 }
 
-/**
- * Propose a salary revision effective from the 1st of a month. It sits as
- * PENDING_APPROVAL until the Business Head and then the Managing Partner approve.
- */
-export async function proposeRevision(
-  employeeId: string,
-  input: SalaryInput & {
-    effectiveMonth: string; // "YYYY-MM"
-    reason: string;
-    bankDetails?: { accountNo: string; ifsc: string; bankName: string };
-    pan?: string;
-  },
-  user: JWTPayload
-) {
-  if (!mongoose.isValidObjectId(employeeId)) throw new SalaryError("Employee not found", 404);
-  const emp = await User.findById(employeeId).lean();
-  if (!emp || emp.role === "DISTRIBUTOR") throw new SalaryError("Employee not found", 404);
+type RevisionInput = SalaryInput & {
+  effectiveMonth: string; // "YYYY-MM"
+  reason: string;
+  bankDetails?: { accountNo: string; ifsc: string; bankName: string };
+  pan?: string;
+};
+
+/** Checks shared by a new proposal and an edit of a pending one; returns what is stored. */
+async function revisionFields(emp: any, input: RevisionInput, user: JWTPayload, editingId?: string) {
   if (String(emp._id) === String(user.userId)) throw new SalaryError("You cannot propose your own salary", 403);
   if (!canManageRole(user.role, emp.role as UserRole)) {
     throw new SalaryError("You can only propose salaries for roles below yours", 403);
@@ -88,36 +80,66 @@ export async function proposeRevision(
     throw new SalaryError("Revisions can be scheduled up to 12 months ahead");
   }
 
-  const pending = await SalaryStructure.findOne({ employee: emp._id, status: "PENDING_APPROVAL" }).lean();
-  if (pending) throw new SalaryError("A revision for this employee is already awaiting approval", 409);
-
-  const current = await SalaryStructure.findOne({ employee: emp._id, status: { $in: ["APPROVED", "SUPERSEDED", null] } })
-    .sort({ effectiveFrom: -1, createdAt: -1 })
-    .lean();
-  const bank = input.bankDetails?.accountNo ? input.bankDetails : (current as any)?.bankDetails;
-  const pan = (input.pan || (current as any)?.pan || "").toUpperCase().trim();
-  if (!bank?.accountNo || !bank?.ifsc || !bank?.bankName) throw new SalaryError("Bank account, IFSC and bank name are required");
-  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(bank.ifsc).toUpperCase())) throw new SalaryError("Invalid IFSC code");
-  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new SalaryError("Invalid PAN");
+  // Bank / PAN: what was typed, else the latest structure on file (any status, so a rejected or
+  // first proposal still carries what was entered).
+  const notThis = editingId ? { _id: { $ne: editingId } } : {};
+  const last: any =
+    (await SalaryStructure.findOne({ employee: emp._id, status: { $in: ["APPROVED", "SUPERSEDED", null] }, ...notThis }).sort({ effectiveFrom: -1, createdAt: -1 }).lean()) ||
+    (await SalaryStructure.findOne({ employee: emp._id, ...notThis }).sort({ createdAt: -1 }).lean());
+  const typed = input.bankDetails || ({} as any);
+  const bank = {
+    accountNo: String(typed.accountNo || last?.bankDetails?.accountNo || "").replace(/\s/g, ""),
+    ifsc: String(typed.ifsc || last?.bankDetails?.ifsc || "").toUpperCase().trim(),
+    bankName: String(typed.bankName || last?.bankDetails?.bankName || "").trim(),
+  };
+  const pan = String(input.pan || last?.pan || "").toUpperCase().trim();
+  if (!bank.accountNo || !bank.ifsc || !bank.bankName) throw new SalaryError("Enter the salary bank account number, IFSC and bank name");
+  if (!/^\d{6,18}$/.test(bank.accountNo)) throw new SalaryError("Bank account number should be 6–18 digits");
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bank.ifsc)) throw new SalaryError("Invalid IFSC code (e.g. SBIN0001234)");
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new SalaryError("Invalid PAN (e.g. ABCDE1234F)");
 
   const { breakup, flags } = await previewSalary({ ...input, effectiveMonth: input.effectiveMonth });
   if (breakup.gross < 100000) throw new SalaryError("Gross salary looks too low (below ₹1,000/month)");
+  return {
+    eff,
+    breakup,
+    fields: {
+      basic: breakup.basic,
+      hra: breakup.hra,
+      conveyance: breakup.conveyance,
+      otherAllowances: breakup.otherAllowances,
+      fixedDeductions: flags,
+      bankDetails: bank,
+      pan,
+      effectiveFrom: eff.start,
+      grossMonthly: breakup.gross,
+      reason: input.reason.trim(),
+    },
+  };
+}
 
+async function employeeFor(employeeId: string) {
+  if (!mongoose.isValidObjectId(employeeId)) throw new SalaryError("Employee not found", 404);
+  const emp = await User.findById(employeeId).lean();
+  if (!emp || emp.role === "DISTRIBUTOR") throw new SalaryError("Employee not found", 404);
+  return emp;
+}
+
+/**
+ * Propose a salary revision (up or down) effective from the 1st of a month. It sits as
+ * PENDING_APPROVAL until the Business Head and then the Managing Partner approve.
+ */
+export async function proposeRevision(employeeId: string, input: RevisionInput, user: JWTPayload) {
+  const emp = await employeeFor(employeeId);
+  const pending = await SalaryStructure.findOne({ employee: emp._id, status: "PENDING_APPROVAL" }).lean();
+  if (pending) throw new SalaryError("A revision for this employee is already awaiting approval — edit or withdraw it instead", 409);
+  const { eff, breakup, fields } = await revisionFields(emp, input, user);
   const doc = await SalaryStructure.create({
     employee: emp._id,
-    basic: breakup.basic,
-    hra: breakup.hra,
-    conveyance: breakup.conveyance,
-    otherAllowances: breakup.otherAllowances,
-    fixedDeductions: flags,
-    bankDetails: { accountNo: String(bank.accountNo), ifsc: String(bank.ifsc).toUpperCase(), bankName: String(bank.bankName) },
-    pan,
-    effectiveFrom: eff.start,
+    ...fields,
     isActive: false,
     status: "PENDING_APPROVAL",
     approvals: [],
-    grossMonthly: breakup.gross,
-    reason: input.reason.trim(),
     proposedBy: new mongoose.Types.ObjectId(user.userId),
   });
   await logAudit({
@@ -128,6 +150,44 @@ export async function proposeRevision(
     after: { employee: emp.employeeCode, gross: breakup.gross, effective: eff.period, reason: input.reason },
   });
   return doc;
+}
+
+async function pendingRevision(employeeId: string, structureId: string) {
+  if (!mongoose.isValidObjectId(structureId)) throw new SalaryError("Revision not found", 404);
+  const doc = await SalaryStructure.findOne({ _id: structureId, employee: employeeId });
+  if (!doc) throw new SalaryError("Revision not found", 404);
+  if (doc.status !== "PENDING_APPROVAL") throw new SalaryError("Only a revision still awaiting approval can be changed — propose a new one instead", 409);
+  return doc;
+}
+
+/** Correct a pending revision. Any approvals already given are cleared: the new figures need fresh approval. */
+export async function updateRevision(employeeId: string, structureId: string, input: RevisionInput, user: JWTPayload) {
+  const emp = await employeeFor(employeeId);
+  const doc = await pendingRevision(String(emp._id), structureId);
+  const before = { gross: doc.grossMonthly, effective: doc.effectiveFrom, reason: doc.reason, approvals: (doc.approvals || []).length };
+  const { eff, breakup, fields } = await revisionFields(emp, input, user, structureId);
+  const res = await SalaryStructure.updateOne({ _id: doc._id, status: "PENDING_APPROVAL" }, { $set: { ...fields, approvals: [], proposedBy: new mongoose.Types.ObjectId(user.userId) } });
+  if (!res.modifiedCount && !res.matchedCount) throw new SalaryError("The revision was approved or rejected meanwhile — reload", 409);
+  await logAudit({
+    user,
+    action: "UPDATE",
+    resource: "SALARY",
+    resourceId: String(doc._id),
+    before,
+    after: { employee: emp.employeeCode, gross: breakup.gross, effective: eff.period, reason: input.reason, approvalsCleared: before.approvals },
+  });
+  return SalaryStructure.findById(doc._id).lean();
+}
+
+/** Withdraw a pending revision (the salary in force stays as it is). */
+export async function withdrawRevision(employeeId: string, structureId: string, reason: string, user: JWTPayload) {
+  const emp = await employeeFor(employeeId);
+  if (!canManageRole(user.role, emp.role as UserRole) || String(emp._id) === String(user.userId)) throw new SalaryError("You cannot change this employee's salary", 403);
+  const doc = await pendingRevision(String(emp._id), structureId);
+  const res = await SalaryStructure.updateOne({ _id: doc._id, status: "PENDING_APPROVAL" }, { $set: { status: "WITHDRAWN", reason: `${doc.reason || ""} · withdrawn${reason?.trim() ? `: ${reason.trim()}` : ""}` } });
+  if (!res.modifiedCount) throw new SalaryError("The revision was approved or rejected meanwhile — reload", 409);
+  await logAudit({ user, action: "CANCEL", resource: "SALARY", resourceId: String(doc._id), before: { gross: doc.grossMonthly, status: "PENDING_APPROVAL" }, after: { status: "WITHDRAWN", reason } });
+  return { ok: true };
 }
 
 /** Salary history: in force, scheduled, pending and past structures. */

@@ -40,12 +40,16 @@ function Breakup({ b }: { b: any }) {
       </div>
       <div className="rounded-xl bg-slate-50 p-3">
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Employee deductions</p>
-        {[
-          ["Provident fund (PF)", b.employee.pf],
-          ["ESI", b.employee.esi],
-          ["Professional tax (WB)", b.employee.professionalTax],
-          ...(b.deductionLines || []).map((l: any) => [l.name, l.amount]),
-        ].map(([k, v]) => (
+        {(
+          [
+            ["Provident fund (PF)", b.employee.pf],
+            ["ESI", b.employee.esi],
+            ["Professional tax (WB)", b.employee.professionalTax],
+            ...(b.deductionLines || []).map((l: any) => [l.name, l.amount]),
+          ] as Array<[string, number]>
+        )
+          .filter(([, v]) => v > 0)
+          .map(([k, v]) => (
           <div key={k as string} className="flex justify-between text-xs">
             <span className="text-slate-500">{k}</span>
             <span className="tabular">{rupees(v as number)}</span>
@@ -58,20 +62,34 @@ function Breakup({ b }: { b: any }) {
       </div>
       <div className="rounded-xl bg-ink-900 p-3 text-white">
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Cost to company</p>
-        <div className="flex justify-between text-xs">
-          <span className="text-slate-400">Employer PF{b.employer.eps != null ? ` (EPS ${rupees(b.employer.eps)})` : ""}</span>
-          <span className="tabular">{rupees(b.employer.pf)}</span>
-        </div>
-        {b.employer.edli != null && (
+        {b.employer.pf > 0 ? (
+          <>
+            <div className="flex justify-between text-xs">
+              <span className="text-slate-400">Employer PF{b.employer.eps != null ? ` (EPS ${rupees(b.employer.eps)})` : ""}</span>
+              <span className="tabular">{rupees(b.employer.pf)}</span>
+            </div>
+            <div className="flex justify-between text-xs">
+              <span className="text-slate-400">EDLI + PF admin</span>
+              <span className="tabular">{rupees((b.employer.edli || 0) + (b.employer.pfAdmin || 0))}</span>
+            </div>
+          </>
+        ) : (
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">EDLI + PF admin</span>
-            <span className="tabular">{rupees((b.employer.edli || 0) + (b.employer.pfAdmin || 0))}</span>
+            <span className="text-slate-400">PF</span>
+            <span className="text-slate-400">not applied</span>
           </div>
         )}
-        <div className="flex justify-between text-xs">
-          <span className="text-slate-400">Employer ESI</span>
-          <span className="tabular">{rupees(b.employer.esi)}</span>
-        </div>
+        {b.employer.esi > 0 ? (
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">Employer ESI</span>
+            <span className="tabular">{rupees(b.employer.esi)}</span>
+          </div>
+        ) : (
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">ESI</span>
+            <span className="text-slate-400">not applied</span>
+          </div>
+        )}
         <div className="mt-1 flex justify-between border-t border-white/10 pt-1 text-sm font-semibold">
           <span>Monthly CTC</span>
           <span className="tabular">{rupees(b.monthlyCtc)}</span>
@@ -89,7 +107,8 @@ export function SalaryPanel({ employeeId, isSelf }: { employeeId: string; isSelf
   const { can } = useSession();
   const [history, setHistory] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<null | "new" | "edit">(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
     api<any[]>(`/api/employees/${employeeId}/salary`)
@@ -115,8 +134,8 @@ export function SalaryPanel({ employeeId, isSelf }: { employeeId: string; isSelf
             </CardDescription>
           </div>
           {can("salary.manage") && !isSelf && !pending && (
-            <Button size="sm" onClick={() => setOpen(true)}>
-              <TrendingUp className="h-4 w-4" /> Revise salary
+            <Button size="sm" onClick={() => setOpen("new")}>
+              <TrendingUp className="h-4 w-4" /> {current ? "Revise salary" : "Set salary"}
             </Button>
           )}
         </CardHeader>
@@ -149,7 +168,40 @@ export function SalaryPanel({ employeeId, isSelf }: { employeeId: string; isSelf
               <Breakup b={pending.breakup} />
             </CardContent>
           </Card>
-          <ApprovalPanel kind="salary" id={pending._id} approvals={pending.approvals} active onDone={load} title="Revision approval" />
+          <div className="space-y-3">
+            {can("salary.manage") && !isSelf && (
+              <Card className="p-4">
+                <p className="text-xs text-slate-500">Wrong figure, month or bank? Correct it — any approval already given is cleared and it goes for approval again.</p>
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" id="salary-edit-pending" onClick={() => setOpen("edit")}>
+                    Edit revision
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    id="salary-withdraw-pending"
+                    disabled={busy}
+                    onClick={async () => {
+                      const why = window.prompt("Withdraw this revision? The salary in force stays unchanged.\nReason (optional):");
+                      if (why === null) return;
+                      setBusy(true);
+                      try {
+                        await api(`/api/employees/${employeeId}/salary/${pending._id}?reason=${encodeURIComponent(why)}`, { method: "DELETE" });
+                        load();
+                      } catch (e: any) {
+                        setError(e.message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Withdraw
+                  </Button>
+                </div>
+              </Card>
+            )}
+            <ApprovalPanel kind="salary" id={pending._id} approvals={pending.approvals} active onDone={load} title="Revision approval" />
+          </div>
         </div>
       )}
 
@@ -172,19 +224,40 @@ export function SalaryPanel({ employeeId, isSelf }: { employeeId: string; isSelf
         </Card>
       )}
 
-      {open && <ReviseModal employeeId={employeeId} current={current} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} />}
+      {open && (
+        <ReviseModal
+          employeeId={employeeId}
+          current={current}
+          latest={history[0]}
+          editing={open === "edit" ? pending : null}
+          onClose={() => setOpen(null)}
+          onSaved={() => {
+            setOpen(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function ReviseModal({ employeeId, current, onClose, onSaved }: { employeeId: string; current: any; onClose: () => void; onSaved: () => void }) {
+function ReviseModal({ employeeId, current, latest, editing, onClose, onSaved }: { employeeId: string; current: any; latest?: any; editing?: any; onClose: () => void; onSaved: () => void }) {
   const now = new Date(Date.now() + 330 * 60000);
   const nextMonth = `${now.getUTCMonth() === 11 ? now.getUTCFullYear() + 1 : now.getUTCFullYear()}-${String(((now.getUTCMonth() + 1) % 12) + 1).padStart(2, "0")}`;
   const [mode, setMode] = useState<"GROSS" | "CTC">("GROSS");
-  const [amount, setAmount] = useState(current ? String(Math.round(current.gross / 100)) : "");
-  const [flags, setFlags] = useState(current?.fixedDeductions || { pf: true, esi: true, professionalTax: true });
-  const [effectiveMonth, setEffectiveMonth] = useState(nextMonth);
-  const [reason, setReason] = useState("");
+  const base = editing || current;
+  const onFile = editing || current || latest; // bank / PAN on file (the salary in force, else the last proposal)
+  const [amount, setAmount] = useState(base ? String(Math.round((editing?.grossMonthly ?? base.gross) / 100)) : "");
+  const [flags, setFlags] = useState(base?.fixedDeductions ? { pf: !!base.fixedDeductions.pf, esi: !!base.fixedDeductions.esi, professionalTax: !!base.fixedDeductions.professionalTax } : { pf: false, esi: false, professionalTax: true });
+  const [effectiveMonth, setEffectiveMonth] = useState(editing ? new Date(new Date(editing.effectiveFrom).getTime() + 330 * 60000).toISOString().slice(0, 7) : nextMonth);
+  const [reason, setReason] = useState(editing?.reason || "");
+  const [bank, setBank] = useState({
+    accountNo: onFile?.bankDetails?.accountNo || "",
+    ifsc: onFile?.bankDetails?.ifsc || "",
+    bankName: onFile?.bankDetails?.bankName || "",
+    pan: onFile?.pan || "",
+  });
+  const bankOk = /^\d{6,18}$/.test(bank.accountNo) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(bank.ifsc) && bank.bankName.trim().length >= 2 && /^[A-Z]{5}\d{4}[A-Z]$/.test(bank.pan);
   const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -203,7 +276,9 @@ function ReviseModal({ employeeId, current, onClose, onSaved }: { employeeId: st
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/employees/${employeeId}/salary`, { method: "POST", json: { mode, amount: Number(amount), flags, effectiveMonth, reason } });
+      const json = { mode, amount: Number(amount), flags, effectiveMonth, reason, bankDetails: { accountNo: bank.accountNo, ifsc: bank.ifsc, bankName: bank.bankName }, pan: bank.pan };
+      if (editing) await api(`/api/employees/${employeeId}/salary/${editing._id}`, { method: "PATCH", json });
+      else await api(`/api/employees/${employeeId}/salary`, { method: "POST", json });
       onSaved();
     } catch (e: any) {
       setError(e.message);
@@ -212,7 +287,13 @@ function ReviseModal({ employeeId, current, onClose, onSaved }: { employeeId: st
   };
 
   return (
-    <Modal isOpen onClose={onClose} title="Revise salary" description="Enter a monthly gross or an annual CTC — the components, deductions and CTC are calculated automatically. Takes effect after Business Head and Managing Partner approval." maxWidth="4xl">
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={editing ? "Edit pending revision" : current ? "Revise salary" : "Set salary"}
+      description="Enter a monthly gross or an annual CTC (it can go up or down) — the components, deductions and CTC are calculated automatically. Takes effect after Business Head and Managing Partner approval."
+      maxWidth="4xl"
+    >
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-[auto_1fr_1fr]">
           <div className="space-y-1.5">
@@ -259,6 +340,25 @@ function ReviseModal({ employeeId, current, onClose, onSaved }: { employeeId: st
         ) : (
           <p className="text-sm text-slate-500">Enter an amount to see the breakup.</p>
         )}
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="space-y-1.5">
+            <Label>Bank account no.</Label>
+            <Input id="rev-acc" inputMode="numeric" value={bank.accountNo} onChange={(e) => setBank({ ...bank, accountNo: e.target.value.replace(/\D/g, "").slice(0, 18) })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>IFSC</Label>
+            <Input id="rev-ifsc" value={bank.ifsc} placeholder="SBIN0001234" onChange={(e) => setBank({ ...bank, ifsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11) })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Bank name</Label>
+            <Input id="rev-bank" value={bank.bankName} onChange={(e) => setBank({ ...bank, bankName: e.target.value })} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>PAN</Label>
+            <Input id="rev-pan" value={bank.pan} placeholder="ABCDE1234F" onChange={(e) => setBank({ ...bank, pan: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) })} />
+          </div>
+        </div>
+        {!bankOk && <p className="text-xs text-amber-700">Salary bank account (6–18 digits), IFSC (like SBIN0001234), bank name and PAN (like ABCDE1234F) are needed — they print on the payslip.</p>}
         <div className="space-y-1.5">
           <Label>Reason</Label>
           <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. annual appraisal, promotion" />
@@ -268,8 +368,8 @@ function ReviseModal({ employeeId, current, onClose, onSaved }: { employeeId: st
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || !preview || !reason.trim()} onClick={save}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Send for approval
+          <Button disabled={busy || !preview || !reason.trim() || !bankOk} onClick={save} id="rev-save">
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {editing ? "Save and send for approval again" : "Send for approval"}
           </Button>
         </div>
       </div>
