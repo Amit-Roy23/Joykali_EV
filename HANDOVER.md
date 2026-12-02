@@ -46,8 +46,15 @@ The dashboard shows a red reminder until the company details are filled in.
    only they know their final password.
 3. **Dealers / Distributors → the partner → Portal logins → Add login** — the partner's email and
    password the same way.
-4. Then: Accounts (bank name, opening balances), Warehouses, Models & Pricing, Parts & Accessories,
-   Suppliers, Territories, Field team areas, Outlets — and start entering purchases and sales.
+4. Then: Accounts (bank name), Warehouses, Models & Pricing, Parts & Accessories, Suppliers,
+   Territories, Field team areas, Outlets.
+5. **Opening figures** (what you already had on the start date):
+   - **Accounts → Opening Balances** — cash counted in the box and each bank's statement balance,
+     with the start date.
+   - **Stock → Stock Adjustment & Opening → Opening stock — vehicles** — vehicles already in the
+     warehouse (chassis, motor, battery, colour) with the cost per vehicle; **Opening stock — parts**
+     for parts, accessories, batteries and chargers with their cost.
+   Then start entering purchases and sales.
 
 Forgot a password? **Employees → the person → Reset password** (or **Portal logins → ✎** for a
 partner). It also unlocks a login locked after wrong tries. The person sets their own at the next
@@ -67,6 +74,11 @@ not the demo password.
 - **A purchase entered by mistake** can be removed while nothing from it is used (no payment, every
   vehicle and part still in stock and unmoved); the stock is reversed.
 - **Vehicle details** (chassis, motor, battery number, colour) can be corrected until it is sold.
+- **Stock adjustment** — *Stock → Stock Adjustment & Opening*: type the physically counted quantity
+  and the difference is posted as "found" or "shortage"; a vehicle can be marked missing / stolen /
+  written off and brought back if found. Every adjustment has a JKSA number in the register.
+- **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision
+  waiting for approval can be **edited** (approvals start again) or **withdrawn**.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
 
 ## If something goes wrong
@@ -77,6 +89,9 @@ not the demo password.
   2 minutes and open the site again: either it is done (you get the sign-in page) or you can run it again.
 - *Setup stopped halfway (network)* — open the site again: setup can be repeated until it has
   finished once.
+- *Punch-in refused* — the message says why: location blocked (allow Location for the site/app),
+  location too rough (turn on GPS / precise location, or punch from the phone), or an office-mode
+  employee too far from the office (HR can set them to *Office + field*).
 - *The only Admin lost the password* — from a computer with the database connection (`MONGODB_URI` in
   `.env`, see DEPLOY-VERCEL.md): `pnpm setup:admin --password='New-Pass-2026' --reset`, then sign in
   and change it.

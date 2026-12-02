@@ -37,25 +37,57 @@ const TABS: Array<[Tab, string, any]> = [
 ];
 
 /** Shrink a camera photo to ≤ 960 px JPEG so it uploads quickly on mobile data. */
+/** Shrink the selfie to a small JPG (also converts an iPhone HEIC photo). Falls back to the original. */
 async function compress(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file).catch(() => null);
-  if (!img) return file;
-  const scale = Math.min(1, 960 / Math.max(img.width, img.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(img.width * scale);
-  c.height = Math.round(img.height * scale);
-  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((res) => c.toBlob((b) => res(b || file), "image/jpeg", 0.8));
-}
-function locate(): Promise<GeolocationPosition> {
-  return new Promise((res, rej) => {
-    if (!navigator.geolocation) return rej(new Error("This device cannot share its location"));
-    navigator.geolocation.getCurrentPosition(res, (e) => rej(new Error(e.code === 1 ? "Location permission was denied — allow it in the browser settings" : "Could not get your location; try again in the open")), {
-      enableHighAccuracy: true,
-      timeout: 20000,
-      maximumAge: 0,
+  const draw = (src: CanvasImageSource, w: number, h: number) => {
+    const scale = Math.min(1, 960 / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
+    c.getContext("2d")!.drawImage(src, 0, 0, c.width, c.height);
+    return new Promise<Blob | null>((res) => c.toBlob((b) => res(b), "image/jpeg", 0.8));
+  };
+  try {
+    const img = await createImageBitmap(file);
+    const b = await draw(img, img.width, img.height);
+    if (b) return b;
+  } catch {
+    // some browsers cannot decode every format with createImageBitmap — try an <img>
+  }
+  try {
+    const url = URL.createObjectURL(file);
+    const el = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
     });
-  });
+    const b = await draw(el, el.naturalWidth, el.naturalHeight);
+    URL.revokeObjectURL(url);
+    if (b) return b;
+  } catch {
+    // keep the original
+  }
+  return file;
+}
+function position(highAccuracy: boolean, timeout: number, maximumAge: number): Promise<GeolocationPosition> {
+  return new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: highAccuracy, timeout, maximumAge }));
+}
+/** GPS first; indoors (no GPS fix) fall back to Wi-Fi / network location. */
+async function locate(): Promise<GeolocationPosition> {
+  if (typeof window !== "undefined" && !window.isSecureContext) throw new Error("Location works only on the https:// address of the app");
+  if (!navigator.geolocation) throw new Error("This device cannot share its location");
+  try {
+    return await position(true, 15000, 0);
+  } catch (e: any) {
+    if (e?.code === 1) throw new Error("Location permission is blocked — allow Location for this app/site in the phone or browser settings, then try again");
+    try {
+      return await position(false, 20000, 120000);
+    } catch (e2: any) {
+      if (e2?.code === 1) throw new Error("Location permission is blocked — allow Location for this app/site in the phone or browser settings, then try again");
+      throw new Error("Could not get your location — turn on GPS / Location, step near a window or outside, and try again");
+    }
+  }
 }
 
 export default function MyHrPage() {
@@ -103,10 +135,13 @@ export default function MyHrPage() {
       fd.set("lng", String(pos.coords.longitude));
       fd.set("accuracy", String(Math.round(pos.coords.accuracy)));
       fd.set("device", navigator.userAgent.slice(0, 150));
-      if (file) fd.set("photo", await compress(file), "selfie.jpg");
+      if (file) {
+        const small = await compress(file);
+        fd.set("photo", small, small === file ? file.name || "selfie.jpg" : "selfie.jpg");
+      }
       if (visitNote.trim()) fd.set("note", visitNote.trim());
       const res = await fetch("/api/hr/punch", { method: "POST", body: fd });
-      const j = await res.json();
+      const j = await res.json().catch(() => ({ success: false, error: res.status === 413 ? "The photo is too large — take the selfie again" : `Punch failed (${res.status}) — check your internet and try again` }));
       // Hybrid staff outside the office: the server asks for a selfie, so open the camera.
       if (res.status === 428 && !file) {
         setNotice(j.error || "Field-visit punch: take a selfie");

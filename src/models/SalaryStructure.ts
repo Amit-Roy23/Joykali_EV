@@ -22,7 +22,7 @@ export interface ISalaryStructure extends Document {
   /** True for the structure currently in force (kept for older data). */
   isActive: boolean;
   /** Revisions need BH + MP approval. Older documents have no status and count as APPROVED. */
-  status?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "SUPERSEDED";
+  status?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "SUPERSEDED" | "WITHDRAWN";
   approvals?: ApprovalSignature[];
   grossMonthly?: number; // paise, the input the components were derived from
   reason?: string;
@@ -51,7 +51,7 @@ const SalaryStructureSchema = new Schema<ISalaryStructure>(
     pan: { type: String, required: true, uppercase: true, trim: true },
     effectiveFrom: { type: Date, required: true, default: Date.now },
     isActive: { type: Boolean, default: true },
-    status: { type: String, enum: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "SUPERSEDED"], default: "APPROVED", index: true },
+    status: { type: String, enum: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "SUPERSEDED", "WITHDRAWN"], default: "APPROVED", index: true },
     approvals: [ApprovalSignatureSchema],
     grossMonthly: { type: Number },
     reason: { type: String },

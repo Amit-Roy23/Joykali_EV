@@ -345,7 +345,7 @@ export async function itemDetail(id: string) {
 /* Stock actions                                                       */
 /* ------------------------------------------------------------------ */
 
-async function guardWarehouse(user: JWTPayload, warehouseId: any) {
+export async function guardWarehouse(user: JWTPayload, warehouseId: any) {
   if (!mongoose.isValidObjectId(warehouseId)) throw new ItemError("Choose the warehouse");
   const w: any = await Warehouse.findById(warehouseId).lean();
   if (!w) throw new ItemError("Warehouse not found", 404);
@@ -355,7 +355,7 @@ async function guardWarehouse(user: JWTPayload, warehouseId: any) {
   return w;
 }
 
-async function loadItem(id: any, session?: Session) {
+export async function loadItem(id: any, session?: Session) {
   if (!mongoose.isValidObjectId(id)) throw new ItemError("Choose the item");
   const item = await Item.findById(id).session(S(session));
   if (!item) throw new ItemError("Item not found", 404);
