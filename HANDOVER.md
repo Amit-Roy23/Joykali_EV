@@ -77,6 +77,8 @@ not the demo password.
 - **Stock adjustment** — *Stock → Stock Adjustment & Opening*: type the physically counted quantity
   and the difference is posted as "found" or "shortage"; a vehicle can be marked missing / stolen /
   written off and brought back if found. Every adjustment has a JKSA number in the register.
+- **Field team areas** — an ASM is given districts (one ASM per district); an FSE is given whole
+  districts or single areas inside their ASM's districts (several FSEs can share a district).
 - **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision
   waiting for approval can be **edited** (approvals start again) or **withdrawn**.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
