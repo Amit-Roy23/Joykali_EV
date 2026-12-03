@@ -4,7 +4,7 @@
  * - App files (/_next/static, icons, logo): cached after first use so the app opens fast.
  * - API calls, PDFs and uploads: never cached (always live, always the signed-in user's data).
  */
-const VERSION = "jk-v2";
+const VERSION = "jk-v3";
 const STATIC = `${VERSION}-static`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/brand/joykali-logo.png", "/brand/joykali-logo-dark.png", "/icons/icon-192.png", "/icons/icon-512.png"];

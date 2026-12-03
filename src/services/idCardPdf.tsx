@@ -40,7 +40,7 @@ function Card({ company, emp, photo, qrPng, validTill }: IdCardProps) {
         <View style={s.band}>
           <View style={{ backgroundColor: "#ffffff", borderRadius: 4, padding: 2 }}>
             {/* eslint-disable-next-line jsx-a11y/alt-text */}
-            <Image src={LOGO_WHITE_PNG_DATA_URI} style={{ width: 45, height: 27 }} />
+            <Image src={LOGO_WHITE_PNG_DATA_URI} style={{ width: 30, height: 30 }} />
           </View>
           <Text style={s.small}>EMPLOYEE IDENTITY CARD</Text>
         </View>
