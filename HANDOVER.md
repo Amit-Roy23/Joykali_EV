@@ -79,6 +79,15 @@ not the demo password.
   written off and brought back if found. Every adjustment has a JKSA number in the register.
 - **Field team areas** — an ASM is given districts (one ASM per district); an FSE is given whole
   districts or single areas inside their ASM's districts (several FSEs can share a district).
+- **Posts** — *People → Posts & Designations*: add a new post any time (name, 2–4 letter ID prefix,
+  access level), edit it, switch it off, or delete it while nobody has ever held it. **People** on a
+  post shows who holds it now, who is leaving, who held it before and every hand-over.
+- **Someone leaves and a new person joins the same post** — on the post press **People → Hand over**
+  next to the leaver → **Add the new person first** (the form opens with the same post and manager)
+  → after saving you come back with the new person chosen → **Hand over**. Their areas, manager,
+  team, dealers / distributors, showroom / warehouse and incentive schemes move to the new person
+  with dated history. Cash is not moved this way — hand the cash box over under *Accounts → Cash
+  Handover*. Handing over from someone who is still working (a transfer) needs an extra tick.
 - **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision
   waiting for approval can be **edited** (approvals start again) or **withdrawn**.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
