@@ -2,14 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BriefcaseBusiness, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, BriefcaseBusiness, Loader2, Pencil, Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader, RoleBadge, Skeleton, StatCard } from "@/components/ui/kit";
-import { api, Notice } from "@/components/workflow";
+import { api, dt, Notice } from "@/components/workflow";
 import { Field } from "@/components/network";
 
 /** Posts (designations): create new positions any time, each with an access level and its own employee-ID prefix. */
@@ -19,6 +19,14 @@ export default function PostsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [edit, setEdit] = useState<any | null>(null);
   const [q, setQ] = useState("");
+  const [people, setPeople] = useState<string | null>(null);
+  const [handover, setHandover] = useState<{ from: string; to?: string } | null>(null);
+  // Arriving back from Add employee: ?handover=<leaver>&to=<new joiner> opens the hand-over.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("handover")) setHandover({ from: sp.get("handover")!, to: sp.get("to") || undefined });
+    if (sp.get("post")) setPeople(sp.get("post"));
+  }, []);
   const load = useCallback(() => {
     api<any>("/api/posts").then(setD).catch((e) => setErr(e.message));
   }, []);
@@ -94,11 +102,9 @@ export default function PostsPage() {
                     {p.description ? ` · ${p.description}` : ""}
                   </p>
                 </div>
-                {p.holders > 0 && (
-                  <Link href={`/employees?post=${p._id}`} className="text-xs font-semibold text-brand-700">
-                    View people
-                  </Link>
-                )}
+                <Button size="sm" variant="outline" id={`post-people-${p.code}`} onClick={() => setPeople(p._id)}>
+                  <Users className="h-4 w-4" /> People
+                </Button>
                 {d.canManage && d.levels.find((l: any) => l.role === p.accessRole)?.allowed !== false && p.accessRole !== "ADMIN" && (
                   <>
                     <Button size="sm" variant="ghost" onClick={() => setEdit(p)} title="Edit">
@@ -119,6 +125,31 @@ export default function PostsPage() {
           </ul>
         </Card>
       ))}
+      {people && (
+        <PostPeople
+          id={people}
+          canManage={d.canManage}
+          onClose={() => setPeople(null)}
+          onHandover={(from) => setHandover({ from })}
+        />
+      )}
+      {handover && (
+        <HandoverModal
+          fromId={handover.from}
+          toId={handover.to}
+          onClose={() => {
+            setHandover(null);
+            window.history.replaceState(null, "", "/employees/posts");
+          }}
+          onDone={(m) => {
+            setHandover(null);
+            setPeople(null);
+            window.history.replaceState(null, "", "/employees/posts");
+            setMsg(m);
+            load();
+          }}
+        />
+      )}
       {edit && <PostForm p={edit} d={d} onClose={() => setEdit(null)} onSaved={(m) => { setMsg(m); load(); }} />}
     </div>
   );
@@ -203,6 +234,220 @@ function PostForm({ p, d, onClose, onSaved }: { p: any; d: any; onClose: () => v
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} {p._id ? "Save" : "Create post"}
         </Button>
       </div>
+    </Modal>
+  );
+}
+
+const kindWord: Record<string, string> = { ZONE: "zone", DISTRICT: "district", AREA: "area" };
+
+/** One post's people: who holds it, who is leaving, who held it before, and past hand-overs. */
+function PostPeople({ id, canManage, onClose, onHandover }: { id: string; canManage: boolean; onClose: () => void; onHandover: (from: string) => void }) {
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api<any>(`/api/posts/${id}`).then(setD).catch((e) => setErr(e.message));
+  }, [id]);
+  const Row = ({ p, tone }: { p: any; tone: "current" | "leaving" | "former" }) => (
+    <li className="flex flex-wrap items-center gap-2 py-2.5 text-sm" data-holder={p.employeeCode}>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          <Link href={`/employees/${p._id}`} className="hover:text-brand-700">
+            {p.name}
+          </Link>{" "}
+          <span className="font-mono text-xs text-slate-500">{p.employeeCode}</span>
+          {tone === "leaving" && <Badge variant="warning" className="ml-2">Leaving{p.leaving?.lwd ? ` · LWD ${dt(p.leaving.lwd)}` : p.exitDate ? ` · ${dt(p.exitDate)}` : ""}</Badge>}
+          {tone === "former" && <Badge variant="secondary" className="ml-2">Left{p.exitDate ? ` ${dt(p.exitDate)}` : ""}</Badge>}
+          {p.handedOver && <Badge variant="success" className="ml-2">Handed over</Badge>}
+        </p>
+        <p className="text-xs text-slate-500">
+          Joined {dt(p.joiningDate)}
+          {p.manager ? ` · reports to ${p.manager}` : ""}
+          {p.territories.length ? ` · ${p.territories.join(", ")}` : ""}
+        </p>
+      </div>
+      {canManage && (tone !== "current" ? !p.handedOver || tone === "leaving" : true) && (
+        <Button size="sm" variant={tone === "current" ? "ghost" : "outline"} id={`handover-${p.employeeCode}`} onClick={() => onHandover(p._id)}>
+          <ArrowRightLeft className="h-4 w-4" /> {tone === "current" ? "Hand over" : "Hand over to successor"}
+        </Button>
+      )}
+    </li>
+  );
+  return (
+    <Modal isOpen onClose={onClose} title={d ? `${d.post.name} — people` : "People"} description="Who holds this post now, who is leaving and who held it before. When someone leaves, hand their work to the person who replaces them." maxWidth="2xl">
+      {err && <Notice>{err}</Notice>}
+      {!d ? (
+        !err && <Skeleton className="h-40" />
+      ) : (
+        <div className="space-y-4">
+          {canManage && d.post.active && (
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/employees?add=${d.post._id}`}>
+                <Button size="sm" id="post-add-person">
+                  <UserPlus className="h-4 w-4" /> Add a person to this post
+                </Button>
+              </Link>
+            </div>
+          )}
+          <section>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">In this post ({d.current.length})</h4>
+            {d.current.length ? <ul className="divide-y divide-slate-100">{d.current.map((p: any) => <Row key={p._id} p={p} tone="current" />)}</ul> : <p className="py-2 text-sm text-slate-500">Nobody holds this post right now.</p>}
+          </section>
+          {d.leaving.length > 0 && (
+            <section>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700">Leaving ({d.leaving.length})</h4>
+              <ul className="divide-y divide-slate-100">{d.leaving.map((p: any) => <Row key={p._id} p={p} tone="leaving" />)}</ul>
+            </section>
+          )}
+          {d.former.length > 0 && (
+            <section>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Held before ({d.former.length})</h4>
+              <ul className="divide-y divide-slate-100">{d.former.map((p: any) => <Row key={p._id} p={p} tone="former" />)}</ul>
+            </section>
+          )}
+          {d.handovers.length > 0 && (
+            <section>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Hand-overs</h4>
+              <ul className="divide-y divide-slate-100 text-sm">
+                {d.handovers.map((h: any) => (
+                  <li key={h._id} className="py-2">
+                    <p>
+                      <b>{h.fromName}</b> → <b>{h.toName}</b> <span className="text-xs text-slate-500">· {dt(h.at)} by {h.byName}</span>
+                    </p>
+                    <p className="text-xs text-slate-500">{movedText(h.moved) || "Post only"}{h.note ? ` · ${h.note}` : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function movedText(m: any) {
+  return [
+    m.territories?.length && `areas ${m.territories.join(", ")}`,
+    m.manager && "manager",
+    m.reportees && `${m.reportees} team`,
+    m.dealers && `${m.dealers} dealers`,
+    m.distributors && `${m.distributors} distributors`,
+    m.outlets && `${m.outlets} showroom`,
+    m.warehouses && `${m.warehouses} warehouse`,
+    m.schemes && `${m.schemes} schemes`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Hand an outgoing person's work to their successor. */
+function HandoverModal({ fromId, toId, onClose, onDone }: { fromId: string; toId?: string; onClose: () => void; onDone: (m: string) => void }) {
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [to, setTo] = useState(toId || "");
+  const [note, setNote] = useState("");
+  const [takeManager, setTakeManager] = useState(true);
+  const [confirmActive, setConfirmActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<any>(`/api/posts/handover?from=${fromId}`).then(setD).catch((e) => setErr(e.message));
+  }, [fromId]);
+  const e = d?.employee;
+  const stillWorking = e && e.status === "ACTIVE" && !e.leaving && !e.exitDate;
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<any>("/api/posts/handover", { method: "POST", json: { fromId, toId: to, note, takeManager, confirmActive } });
+      const who = d.candidates.find((c: any) => c._id === to)?.name || "the successor";
+      onDone(`${e.name}'s work handed to ${who}${r.summary.length ? ` — ${r.summary.join(" · ")}` : ""}.${r.warnings.length ? ` Note: ${r.warnings.join(" ")}` : ""}`);
+    } catch (x: any) {
+      setErr(x.message);
+      setBusy(false);
+    }
+  };
+  const list = (label: string, items: any[], fmt: (x: any) => string = (x) => x.name) =>
+    items.length > 0 && (
+      <li>
+        <b>{label}:</b> {items.map(fmt).join(", ")}
+      </li>
+    );
+  return (
+    <Modal isOpen onClose={onClose} title={e ? `Hand over ${e.name}'s work` : "Hand over"} description="Everything this person looked after moves to the person who takes over, with dated history." maxWidth="xl">
+      {!d ? (
+        err ? <Notice>{err}</Notice> : <Skeleton className="h-40" />
+      ) : (
+        <div className="space-y-4">
+          <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
+            <p className="font-semibold">
+              {e.name} <span className="font-mono text-xs text-slate-500">{e.employeeCode}</span> · {e.designation}
+              {e.status !== "ACTIVE" ? <Badge variant="secondary" className="ml-2">Left</Badge> : e.leaving || e.exitDate ? <Badge variant="warning" className="ml-2">Leaving</Badge> : null}
+            </p>
+            <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600" id="ho-holds">
+              {d.manager && <li><b>Reports to:</b> {d.manager.name}</li>}
+              {list("Areas", d.territories, (t) => `${t.name} (${kindWord[t.kind] || t.kind})${t.open ? "" : t.takenBy ? ` — now with ${t.takenBy}` : " — closed"}`)}
+              {list("Team", d.reportees)}
+              {list("Dealers", d.dealers)}
+              {list("Distributors", d.distributors)}
+              {list("Showroom", d.outlets)}
+              {list("Warehouse", d.warehouses)}
+              {list("Incentive schemes", d.schemes)}
+              {!d.territories.length && !d.reportees.length && !d.dealers.length && !d.distributors.length && !d.outlets.length && !d.warehouses.length && !d.schemes.length && <li>No areas, team or dealers on record — only the post changes hands.</li>}
+            </ul>
+            {d.cashAccounts.length > 0 && (
+              <p className="mt-2 text-xs font-semibold text-amber-700">
+                Holds cash box {d.cashAccounts.map((c: any) => c.name).join(", ")} — the cash is handed over separately under{" "}
+                <Link href="/accounts/handover" className="underline">
+                  Accounts › Cash Handover
+                </Link>{" "}
+                so it is counted and accepted.
+              </p>
+            )}
+          </div>
+          <Field label="Who takes over">
+            <select id="ho-to" className="field" value={to} onChange={(x) => setTo(x.target.value)}>
+              <option value="">Choose the successor…</option>
+              {d.candidates.map((c: any) => (
+                <option key={c._id} value={c._id}>
+                  {c.name} · {c.employeeCode} · {c.designation}
+                  {c.samePost ? "" : " (other post)"}
+                  {c.areas ? ` · has ${c.areas} area(s)` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <p className="text-xs text-slate-500">
+            New joiner not added yet?{" "}
+            <Link id="ho-add-new" href={`/employees?addFor=${fromId}`} className="font-semibold text-brand-700">
+              Add the new person first
+            </Link>{" "}
+            — you come straight back here with them chosen.
+          </p>
+          {d.manager && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" id="ho-manager" checked={takeManager} onChange={(x) => setTakeManager(x.target.checked)} /> The successor reports to {d.manager.name}, like {e.name} did
+            </label>
+          )}
+          <Field label="Note (optional)">
+            <Input id="ho-note" value={note} onChange={(x) => setNote(x.target.value)} placeholder="e.g. resigned, LWD 30 Nov" />
+          </Field>
+          {stillWorking && (
+            <label className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <input type="checkbox" id="ho-confirm" className="mt-1" checked={confirmActive} onChange={(x) => setConfirmActive(x.target.checked)} />
+              {e.name} is still working and has not resigned. Tick to move their work anyway (for a transfer or a change of job).
+            </label>
+          )}
+          {err && <Notice>{err}</Notice>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button id="ho-save" disabled={busy || !to || (stillWorking && !confirmActive)} onClick={submit}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Hand over
+            </Button>
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

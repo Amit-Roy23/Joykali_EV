@@ -63,6 +63,36 @@ export default function EmployeesListPage() {
       .then((r) => r.success && setPostData(r.data))
       .catch(() => {});
   }, []);
+  // ?add=<postId>: open Add employee with that post chosen.
+  // ?addFor=<leaverId>: the new joiner replaces someone — same post and manager, then back to the hand-over.
+  const [replaces, setReplaces] = useState<any>(null);
+  useEffect(() => {
+    if (!postData) return;
+    const sp = new URLSearchParams(window.location.search);
+    const pick = (postId: string, extra: any = {}) => {
+      const p = postData.posts.find((x: any) => x._id === postId && x.active);
+      if (!p) return;
+      setForm((f) => ({ ...f, postId: p._id, role: p.accessRole, designation: p.name, outletId: "", warehouseId: "", ...extra }));
+      setFormError(null);
+      setIsModalOpen(true);
+    };
+    if (sp.get("add")) pick(sp.get("add")!);
+    else if (sp.get("addFor")) {
+      fetch(`/api/employees/${sp.get("addFor")}`)
+        .then((r) => r.json())
+        .then((r) => {
+          const u = r.success && r.data?.user;
+          if (!u) return;
+          setReplaces(u);
+          pick(String(u.post?._id || u.post || ""), {
+            reportsTo: String(u.reportsTo?._id || ""),
+            outletId: String(u.outlet?._id || ""),
+            warehouseId: String(u.warehouse?._id || ""),
+          });
+        })
+        .catch(() => {});
+    }
+  }, [postData]);
   const chosenPost = postData?.posts.find((p: any) => p._id === form.postId);
 
   const fetchEmployees = () => {
@@ -111,6 +141,11 @@ export default function EmployeesListPage() {
       }
       setIsModalOpen(false);
       setSubmitting(false);
+      if (replaces && data.data?._id) {
+        // straight back to the hand-over with the new joiner chosen
+        window.location.href = `/employees/posts?handover=${replaces._id}&to=${data.data._id}`;
+        return;
+      }
       setCreated(
         `${form.name} added. Login: ${form.email} with the password you set${form.mustChangePassword ? " — they will be asked to choose their own at the first sign-in" : ""}.`
       );
@@ -281,8 +316,8 @@ export default function EmployeesListPage() {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Onboard New Employee"
-        description="Creates employee account, code, reporting manager, and salary structure"
+        title={replaces ? `New joiner replacing ${replaces.name}` : "Onboard New Employee"}
+        description={replaces ? `Same post and manager as ${replaces.name}. After saving you go straight to the hand-over of their areas, team and dealers.` : "Creates employee account, code, reporting manager, and salary structure"}
         maxWidth="2xl"
       >
         <form onSubmit={handleCreate} className="space-y-4">
