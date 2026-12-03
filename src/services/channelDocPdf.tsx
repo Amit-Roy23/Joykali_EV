@@ -18,7 +18,7 @@ const s = StyleSheet.create({
   page: { padding: 28, fontSize: 8.5, fontFamily: "Helvetica", color: "#0a2a5e" },
   top: { flexDirection: "row", justifyContent: "space-between", borderBottomWidth: 2, borderBottomColor: "#0d47a1", paddingBottom: 8, marginBottom: 10 },
   brand: { fontSize: 15, fontFamily: "Helvetica-Bold" },
-  logo: { width: 85, height: 51, marginBottom: 4 },
+  logo: { width: 52, height: 52, marginBottom: 4 },
   muted: { color: "#64748b" },
   title: { fontSize: 13, fontFamily: "Helvetica-Bold", textAlign: "right" },
   box: { borderWidth: 0.8, borderColor: "#cbd5e1", padding: 7, marginBottom: 8 },

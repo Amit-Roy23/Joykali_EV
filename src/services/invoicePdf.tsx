@@ -101,7 +101,7 @@ const s = StyleSheet.create({
   page: { padding: 22, fontSize: 8.6, fontFamily: "Helvetica", color: "#111827" },
   frame: { borderWidth: 1, borderColor: BORDER, flexGrow: 1 },
   head: { alignItems: "center", paddingTop: 8, paddingBottom: 6, paddingHorizontal: 10, position: "relative", minHeight: 74 },
-  logo: { position: "absolute", left: 8, top: 7, width: 100, height: 60 },
+  logo: { position: "absolute", left: 14, top: 6, width: 62, height: 62 },
   name: { fontSize: 18, fontFamily: "Helvetica-Bold", letterSpacing: 0.5, color: "#0b2a6b" },
   line: { fontSize: 8.6, marginTop: 1.5, textAlign: "center" },
   titleRow: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: BORDER, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingVertical: 3, position: "relative" },

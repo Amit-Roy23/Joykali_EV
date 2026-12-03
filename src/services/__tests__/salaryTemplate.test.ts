@@ -76,6 +76,20 @@ describe("salary template — PF / ESI / PT", () => {
     expect(r.deductions.professionalTax).toBe(R(150));
   });
 
+  it("no EDLI / PF admin when PF is off or its rates are 0% — CTC equals gross", () => {
+    for (const [st, fl] of [
+      [{ ...DEFAULT_STATUTORY, pfEmployeeRate: 0, pfEmployerRate: 0, epsRate: 0 }, flags],
+      [DEFAULT_STATUTORY, { ...flags, pf: false, esi: false }],
+      [{ ...DEFAULT_STATUTORY, pfEnabled: false }, flags],
+    ] as const) {
+      const r = computePayslip({ earnings: splitGross(R(28000), withMedical), deductions: [], statutory: st as any, flags: { ...(fl as any), esi: false }, workingDays: 30, lopDays: 0 });
+      expect(r.employer.edli).toBe(0);
+      expect(r.employer.pfAdmin).toBe(0);
+      expect(r.employer.total).toBe(0);
+      expect(r.ctc).toBe(r.grossPay);
+    }
+  });
+
   it("PF on full wage when the ceiling cap is switched off", () => {
     const r = computePayslip({ earnings: splitGross(R(40000), withMedical), deductions: [], statutory: { ...DEFAULT_STATUTORY, pfCapAtCeiling: false }, flags, workingDays: 30, lopDays: 0 });
     expect(r.deductions.pf).toBe(R(2400));

@@ -6,7 +6,7 @@ const BLUE = "#0d47a1";
 const s = StyleSheet.create({
   page: { padding: 42, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a", lineHeight: 1.45 },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", borderBottomWidth: 2, borderBottomColor: BLUE, paddingBottom: 10 },
-  logo: { width: 100, height: 60 },
+  logo: { width: 60, height: 60 },
   co: { textAlign: "right", fontSize: 8.5, color: "#475569", maxWidth: 260 },
   coName: { fontSize: 12, fontFamily: "Helvetica-Bold", color: BLUE },
   title: { marginTop: 22, textAlign: "center", fontSize: 18, fontFamily: "Helvetica-Bold", letterSpacing: 2, color: BLUE },

@@ -236,7 +236,9 @@ export function computePayslip(p: PayslipInput) {
 
   // PF
   const pfWageRaw = earned.filter((l) => l.pfWage).reduce((s, l) => s + l.amount, 0);
-  const pfOn = st.pfEnabled && p.flags.pf && pfWageRaw > 0;
+  // PF applies only when switched on AND it has a contribution rate: with both rates at 0% there
+  // is no PF account, so no EDLI or admin charges either (they are levied on PF members only).
+  const pfOn = st.pfEnabled && p.flags.pf && pfWageRaw > 0 && (st.pfEmployeeRate > 0 || st.pfEmployerRate > 0);
   const pfWage = pfOn ? (st.pfCapAtCeiling ? Math.min(pfWageRaw, st.pfCeilingPaise) : pfWageRaw) : 0;
   const statWage = Math.min(pfWage, st.pfCeilingPaise); // EPS / EDLI are always on wages up to the ceiling
   const pfEmployee = pfOn ? toRupee((pfWage * st.pfEmployeeRate) / 100) : 0;
