@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { JWTPayload } from "@/types";
-import { CompanyDocument, COMPANY_DOC_TYPES, KEY_COMPANY_DOCS, MULTI_COMPANY_DOCS } from "@/models/CompanyDocument";
+import { CompanyDocument } from "@/models/CompanyDocument";
+import { COMPANY_LABEL, docTypes, labelMap, resolveDocType } from "./docTypeService";
 import { StoredFile } from "@/models/StoredFile";
 import { Setting } from "@/models/Setting";
 import { hasPermission } from "@/lib/rbac";
@@ -15,21 +16,7 @@ import { checkDocNumber, fileProblem, UploadFile } from "@/lib/docRules";
  * Papers with a validity date show as expiring 30 days ahead, and expired after.
  */
 
-export const COMPANY_DOC_LABEL: Record<string, string> = {
-  TRADE_LICENCE: "Trade licence",
-  PAN: "PAN card",
-  GST: "GST registration certificate",
-  UDYAM: "Udyam (MSME) certificate",
-  INCORPORATION: "Partnership deed / incorporation certificate",
-  SHOP_ESTABLISHMENT: "Shop & establishment licence",
-  PF_REGISTRATION: "PF registration",
-  ESI_REGISTRATION: "ESI registration",
-  PROFESSIONAL_TAX: "Professional tax enrolment",
-  CANCELLED_CHEQUE: "Cancelled cheque / bank letter",
-  OEM_DEALERSHIP: "OEM dealership / distribution agreement",
-  INSURANCE: "Insurance policy",
-  OTHER: "Other document",
-};
+export const COMPANY_DOC_LABEL = COMPANY_LABEL;
 
 export class CompanyDocError extends Error {
   status: number;
@@ -59,16 +46,18 @@ export async function listCompanyDocs(user: JWTPayload) {
   if (!(await canViewCompanyDocs(user))) throw new CompanyDocError("Not allowed", 403);
   const all = await CompanyDocument.find().sort({ createdAt: -1 }).lean();
   const current = all.filter((d) => d.status === "CURRENT").map((d) => ({ ...d, expiry: expiryState(d.validTill) }));
-  const key = KEY_COMPANY_DOCS.map((t) => {
-    const d = current.find((x) => x.docType === t);
-    return { docType: t, label: COMPANY_DOC_LABEL[t], status: !d ? "MISSING" : d.expiry.state === "EXPIRED" ? "EXPIRED" : d.expiry.state === "EXPIRING" ? "EXPIRING" : "OK" };
+  const types = await docTypes("COMPANY", true);
+  // the key papers: the built-in four plus any added type marked "everyone should have"
+  const key = types.filter((t) => t.required && t.active).map((t) => {
+    const d = current.find((x) => x.docType === t.code);
+    return { docType: t.code, label: t.label, status: !d ? "MISSING" : d.expiry.state === "EXPIRED" ? "EXPIRED" : d.expiry.state === "EXPIRING" ? "EXPIRING" : "OK" };
   });
   return {
     current,
     history: all.filter((d) => d.status === "REPLACED"),
     key,
     expiring: current.filter((d) => d.expiry.state === "EXPIRING" || d.expiry.state === "EXPIRED").length,
-    types: COMPANY_DOC_TYPES.map((t) => ({ type: t, label: COMPANY_DOC_LABEL[t], multi: MULTI_COMPANY_DOCS.includes(t) })),
+    types: types.map((t) => ({ type: t.code, label: t.label, multi: t.multiple, hasNumber: t.hasNumber, hasExpiry: t.hasExpiry, required: t.required, builtin: t.builtin, active: t.active })),
     canManage: await canManageCompanyDocs(user),
   };
 }
@@ -86,7 +75,9 @@ export interface CompanyDocInput {
 export async function uploadCompanyDoc(user: JWTPayload, input: CompanyDocInput) {
   if (!(await canManageCompanyDocs(user))) throw new CompanyDocError("Only Admin or Accounts can upload company documents", 403);
   const type = input.docType as any;
-  if (!(COMPANY_DOC_TYPES as readonly string[]).includes(type)) throw new CompanyDocError("Choose the document");
+  const info = await resolveDocType("COMPANY", type).catch((e) => {
+    throw new CompanyDocError(e.message);
+  });
   if (!input.file) throw new CompanyDocError("Attach the file (PDF, JPG or PNG)");
   const bad = fileProblem(input.file);
   if (bad) throw new CompanyDocError(bad);
@@ -95,6 +86,9 @@ export async function uploadCompanyDoc(user: JWTPayload, input: CompanyDocInput)
   const num = checkDocNumber(type, input.number);
   if (num.error) throw new CompanyDocError(num.error);
   if (["PAN", "GST", "UDYAM"].includes(type) && !num.number) throw new CompanyDocError(`Enter the ${type === "GST" ? "GSTIN" : type === "UDYAM" ? "Udyam number" : "PAN"} as well`);
+  // a type added later that asks for a number / a valid-till date needs them
+  if (!info.builtin && info.hasNumber && !num.number) throw new CompanyDocError(`Enter the ${info.label} number`);
+  if (!info.builtin && info.hasExpiry && !input.validTill) throw new CompanyDocError(`Enter the date ${info.label} is valid till`);
   const day = /^\d{4}-\d{2}-\d{2}$/;
   if (input.issuedOn && !day.test(input.issuedOn)) throw new CompanyDocError("Issue date is not valid");
   if (input.validTill && !day.test(input.validTill)) throw new CompanyDocError("Valid-till date is not valid");
@@ -126,7 +120,7 @@ export async function uploadCompanyDoc(user: JWTPayload, input: CompanyDocInput)
 
   const file = await StoredFile.create({ name: input.file.name, contentType: input.file.type, size: input.file.data.length, data: input.file.data, uploadedBy: oid(user.userId) });
   let replaced = 0;
-  if (!MULTI_COMPANY_DOCS.includes(type)) {
+  if (!info.multiple) {
     replaced = (await CompanyDocument.updateMany({ docType: type, status: "CURRENT" }, { $set: { status: "REPLACED", replacedAt: new Date() } })).modifiedCount;
   }
   const doc = await CompanyDocument.create({
@@ -144,7 +138,7 @@ export async function uploadCompanyDoc(user: JWTPayload, input: CompanyDocInput)
   });
   const exp = expiryState(doc.validTill);
   if (exp.state === "EXPIRED") warnings.push("This copy has already expired — upload the renewed one when you have it.");
-  await logAudit({ user, action: "UPLOAD", resource: "SETTINGS", resourceId: String(doc._id), after: { document: COMPANY_DOC_LABEL[type], title, number: num.number, replaced } });
+  await logAudit({ user, action: "UPLOAD", resource: "SETTINGS", resourceId: String(doc._id), after: { document: info.label, title, number: num.number, replaced } });
   return { doc, replaced, warnings };
 }
 
@@ -158,7 +152,8 @@ export async function deleteCompanyDoc(user: JWTPayload, id: string) {
   await d.deleteOne();
   await StoredFile.deleteOne({ _id: d.file });
   let restored = false;
-  if (wasCurrent && !MULTI_COMPANY_DOCS.includes(d.docType)) {
+  const info = (await docTypes("COMPANY", true)).find((t) => t.code === d.docType);
+  if (wasCurrent && !info?.multiple) {
     const prev = await CompanyDocument.findOne({ docType: d.docType, status: "REPLACED" }).sort({ createdAt: -1 });
     if (prev) {
       prev.status = "CURRENT";
@@ -167,7 +162,7 @@ export async function deleteCompanyDoc(user: JWTPayload, id: string) {
       restored = true;
     }
   }
-  await logAudit({ user, action: "DELETE", resource: "SETTINGS", resourceId: id, before: { document: COMPANY_DOC_LABEL[d.docType], title: d.title, number: d.number } });
+  await logAudit({ user, action: "DELETE", resource: "SETTINGS", resourceId: id, before: { document: info?.label || d.docType, title: d.title, number: d.number } });
   return { deleted: true, restored };
 }
 
@@ -175,7 +170,8 @@ export async function deleteCompanyDoc(user: JWTPayload, id: string) {
 export async function companyDocAlerts() {
   const soon = new Date(Date.now() + 30 * DAY);
   const docs = await CompanyDocument.find({ status: "CURRENT", validTill: { $ne: null, $lte: soon } }).select("docType title validTill").lean();
-  return docs.map((d) => ({ label: d.docType === "OTHER" && d.title ? d.title : COMPANY_DOC_LABEL[d.docType], ...expiryState(d.validTill) }));
+  const labels = await labelMap("COMPANY");
+  return docs.map((d) => ({ label: d.docType === "OTHER" && d.title ? d.title : labels[d.docType] || d.docType, ...expiryState(d.validTill) }));
 }
 
 export async function hasCompanyDocPermissionToOpen(user: JWTPayload) {

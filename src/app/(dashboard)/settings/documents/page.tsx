@@ -10,6 +10,8 @@ import { Modal } from "@/components/ui/modal";
 import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { api, dt, Notice } from "@/components/workflow";
 import { ACCEPT, shrinkImage } from "@/components/employeeDocs";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
+import Link from "next/link";
 
 const NUMBER_HINT: Record<string, string> = { PAN: "ABCDE1234F", GST: "19ABCDE1234F1Z5", UDYAM: "UDYAM-WB-10-0012345" };
 const NEEDS_NUMBER = ["PAN", "GST", "UDYAM"];
@@ -47,9 +49,16 @@ export default function CompanyDocumentsPage() {
         description="Trade licence, PAN, GST, Udyam and every other company paper in one place — download and share them the moment the bank, PF / ESI office or a tax officer asks."
         actions={
           d.canManage && (
-            <Button id="cd-upload" onClick={() => setUp("")}>
-              <FileUp className="h-4 w-4" /> Upload
-            </Button>
+            <>
+              <Link href="/settings/document-types?scope=COMPANY">
+                <Button variant="outline" id="cd-types">
+                  Document types
+                </Button>
+              </Link>
+              <Button id="cd-upload" onClick={() => setUp("")}>
+                <FileUp className="h-4 w-4" /> Upload
+              </Button>
+            </>
           )
         }
       />
@@ -90,7 +99,7 @@ export default function CompanyDocumentsPage() {
             <li key={x._id} className="flex flex-wrap items-center gap-2 px-5 py-3" data-row={x.docType}>
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">
-                  {x.docType === "OTHER" || (x.title && ["INSURANCE", "OEM_DEALERSHIP"].includes(x.docType)) ? x.title || label(x.docType) : label(x.docType)}
+                  {x.docType === "OTHER" || (x.title && d.types.find((y: any) => y.type === x.docType)?.multi) ? x.title || label(x.docType) : label(x.docType)}
                   {x.expiry.state === "EXPIRED" && <Badge variant="destructive" className="ml-2">expired {dt(x.validTill)}</Badge>}
                   {x.expiry.state === "EXPIRING" && <Badge variant="warning" className="ml-2">expires in {x.expiry.days} day{x.expiry.days === 1 ? "" : "s"}</Badge>}
                 </p>
@@ -170,7 +179,11 @@ function UploadCompanyDoc({ d, type, onClose, onDone }: { d: any; type: string; 
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const t = d.types.find((x: any) => x.type === v.docType);
+  const [types, setTypes] = useState<any[]>(d.types);
+  const [adding, setAdding] = useState(false);
+  const t = types.find((x: any) => x.type === v.docType);
+  const needNumber = NEEDS_NUMBER.includes(v.docType) || (t && !t.builtin && t.hasNumber);
+  const needExpiry = t && !t.builtin && t.hasExpiry;
   const existing = !t?.multi && d.current.find((x: any) => x.docType === v.docType);
   const submit = async () => {
     setBusy(true);
@@ -193,12 +206,8 @@ function UploadCompanyDoc({ d, type, onClose, onDone }: { d: any; type: string; 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2">
           <Label>Document</Label>
-          <select id="cd-type" className="field" value={v.docType} onChange={(e) => setV({ ...v, docType: e.target.value, number: "" })}>
-            {d.types.map((x: any) => (
-              <option key={x.type} value={x.type}>
-                {x.label}
-              </option>
-            ))}
+          <select id="cd-type" className="field" value={v.docType} onChange={(e) => (e.target.value === NEW_TYPE ? setAdding(true) : setV({ ...v, docType: e.target.value, number: "" }))}>
+            <DocTypeOptions types={types} canAdd={d.canManage} />
           </select>
         </div>
         {(v.docType === "OTHER" || t?.multi) && (
@@ -208,7 +217,7 @@ function UploadCompanyDoc({ d, type, onClose, onDone }: { d: any; type: string; 
           </div>
         )}
         <div className="space-y-1.5">
-          <Label>{v.docType === "GST" ? "GSTIN" : v.docType === "PAN" ? "PAN" : v.docType === "UDYAM" ? "Udyam number" : "Number / registration no."}{NEEDS_NUMBER.includes(v.docType) ? "" : " (optional)"}</Label>
+          <Label>{v.docType === "GST" ? "GSTIN" : v.docType === "PAN" ? "PAN" : v.docType === "UDYAM" ? "Udyam number" : "Number / registration no."}{needNumber ? "" : " (optional)"}</Label>
           <Input id="cd-number" className="font-mono" placeholder={NUMBER_HINT[v.docType] || ""} value={v.number} onChange={(e) => setV({ ...v, number: e.target.value.toUpperCase() })} />
         </div>
         <div className="space-y-1.5">
@@ -220,7 +229,7 @@ function UploadCompanyDoc({ d, type, onClose, onDone }: { d: any; type: string; 
           <Input id="cd-issued" type="date" value={v.issuedOn} onChange={(e) => setV({ ...v, issuedOn: e.target.value })} />
         </div>
         <div className="space-y-1.5">
-          <Label>Valid till (if it expires)</Label>
+          <Label>{needExpiry ? "Valid till" : "Valid till (if it expires)"}</Label>
           <Input id="cd-valid" type="date" value={v.validTill} onChange={(e) => setV({ ...v, validTill: e.target.value })} />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
@@ -229,12 +238,23 @@ function UploadCompanyDoc({ d, type, onClose, onDone }: { d: any; type: string; 
         </div>
       </div>
       {existing && <p className="mt-3 text-xs text-slate-500">The current copy (uploaded {dt(existing.createdAt)}) moves to history.</p>}
+      {adding && (
+        <DocTypeForm
+          scope="COMPANY"
+          onClose={() => setAdding(false)}
+          onSaved={(nt) => {
+            setAdding(false);
+            setTypes([...types.filter((x) => x.type !== "OTHER"), { type: nt.code, label: nt.label, multi: nt.multiple, hasNumber: nt.hasNumber, hasExpiry: nt.hasExpiry, required: nt.required, builtin: false, active: true }, ...types.filter((x) => x.type === "OTHER")]);
+            setV({ ...v, docType: nt.code, number: "" });
+          }}
+        />
+      )}
       {err && <Notice className="mt-3">{err}</Notice>}
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button id="cd-save" disabled={busy || !file || (NEEDS_NUMBER.includes(v.docType) && !v.number) || (v.docType === "OTHER" && v.title.trim().length < 2)} onClick={submit}>
+        <Button id="cd-save" disabled={busy || !file || (needNumber && !v.number) || (needExpiry && !v.validTill) || (v.docType === "OTHER" && v.title.trim().length < 2)} onClick={submit}>
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} Upload
         </Button>
       </div>

@@ -23,7 +23,7 @@ export const MULTI_COMPANY_DOCS: CompanyDocType[] = ["INSURANCE", "OEM_DEALERSHI
 export const KEY_COMPANY_DOCS: CompanyDocType[] = ["TRADE_LICENCE", "PAN", "GST", "UDYAM"];
 
 export interface ICompanyDocument extends Document {
-  docType: CompanyDocType;
+  docType: CompanyDocType | `C_${string}`;
   title?: string;
   number?: string;
   issuedOn?: string | null;
@@ -40,7 +40,8 @@ export interface ICompanyDocument extends Document {
 
 const CompanyDocumentSchema = new Schema<ICompanyDocument>(
   {
-    docType: { type: String, enum: COMPANY_DOC_TYPES as unknown as string[], required: true, index: true },
+    // built-in types, or a type added later (code "C_…", see DocType)
+      docType: { type: String, required: true, validate: { validator: (v: string) => (COMPANY_DOC_TYPES as readonly string[]).includes(v) || /^C_[A-Z0-9_]{2,40}$/.test(v), message: "Unknown document type" }, index: true },
     title: { type: String, trim: true },
     number: { type: String, trim: true },
     issuedOn: { type: String, default: null },

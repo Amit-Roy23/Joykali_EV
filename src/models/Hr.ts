@@ -375,7 +375,7 @@ export const REQUIRED_EMPLOYEE_DOCS = ["PHOTO", "AADHAAR", "PAN", "APPOINTMENT_L
 export const SINGLE_EMPLOYEE_DOCS = ["PHOTO", "AADHAAR", "PAN", "OFFER_LETTER", "APPOINTMENT_LETTER", "BANK_PROOF", "POLICE_VERIFICATION"];
 export interface IEmployeeDocument extends Document {
   employee: mongoose.Types.ObjectId;
-  docType: (typeof EMPLOYEE_DOC_TYPES)[number];
+  docType: (typeof EMPLOYEE_DOC_TYPES)[number] | `C_${string}`;
   number?: string;
   /** For OTHER / EDUCATION / EXPERIENCE: what it is (e.g. "Class 12 marksheet"). */
   title?: string;
@@ -395,7 +395,8 @@ export const EmployeeDocument = model<IEmployeeDocument>(
   new Schema<IEmployeeDocument>(
     {
       employee: ref("User", { required: true, index: true }),
-      docType: { type: String, enum: EMPLOYEE_DOC_TYPES as unknown as string[], required: true },
+      // built-in types, or a type added later (code "C_…", see DocType)
+      docType: { type: String, required: true, validate: { validator: (v: string) => (EMPLOYEE_DOC_TYPES as readonly string[]).includes(v) || /^C_[A-Z0-9_]{2,40}$/.test(v), message: "Unknown document type" } },
       number: { type: String, trim: true },
       title: { type: String, trim: true },
       replaced: { type: Boolean, default: false, index: true },

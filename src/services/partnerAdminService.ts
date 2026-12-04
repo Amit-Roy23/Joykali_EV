@@ -9,7 +9,8 @@ import { LedgerEntry } from "@/models/LedgerEntry";
 import { StockMovement } from "@/models/StockMovement";
 import { PartnerSale } from "@/models/PartnerSale";
 import { DeliveryOrder } from "@/models/DeliveryOrder";
-import { PartyDocument, REQUIRED_KYC, RECOMMENDED_KYC, KYC_DOC_TYPES, KycDocType } from "@/models/PartyDocument";
+import { PartyDocument, REQUIRED_KYC, RECOMMENDED_KYC, KycDocType } from "@/models/PartyDocument";
+import { canManageDocTypes, docTypes, resolveDocType } from "./docTypeService";
 import { checkDocNumber, fileProblem } from "@/lib/docRules";
 import { SecurityDeposit } from "@/models/SecurityDeposit";
 import { PartnerTarget } from "@/models/PartnerTarget";
@@ -49,8 +50,17 @@ export async function listPartyDocuments(user: JWTPayload, partyType: PartyType,
   if (!access.ok) throw new NetworkError("Partner not found", 404);
   const docs = await PartyDocument.find({ partyType, party: oid(partyId) }).sort({ docType: 1, createdAt: -1 }).lean();
   const onFile = (t: string) => docs.find((d: any) => d.docType === t && d.status !== "REJECTED");
-  const recommended = RECOMMENDED_KYC.map((t) => ({ docType: t, status: !onFile(t) ? "MISSING" : onFile(t)!.status }));
-  return { docs, kyc: kycStatus(docs as any), recommended, canVerify: !isPartnerRole(user.role) && (await hasPermission(user.role, "kyc.verify")) };
+  const types = await docTypes("PARTNER", true);
+  // trade licence, PAN, GST, Udyam + any added type marked "every partner should have"
+  const order = (c: string) => ((RECOMMENDED_KYC as string[]).indexOf(c) + 1 || 99);
+  const recommended = types.filter((t) => t.required && t.active).sort((a, b) => order(a.code) - order(b.code)).map((t) => ({ docType: t.code, label: t.label, status: !onFile(t.code) ? "MISSING" : onFile(t.code)!.status }));
+  return {
+    docs,
+    kyc: kycStatus(docs as any),
+    recommended,
+    types: types.map((t) => ({ type: t.code, label: t.label, hasNumber: t.hasNumber, hasExpiry: t.hasExpiry, required: t.required, builtin: t.builtin, active: t.active })),
+    canAddType: !isPartnerRole(user.role) && (await canManageDocTypes(user, "PARTNER")),
+    canVerify: !isPartnerRole(user.role) && (await hasPermission(user.role, "kyc.verify")) };
 }
 
 export async function uploadPartyDocument(
@@ -64,8 +74,13 @@ export async function uploadPartyDocument(
   if (access.as === "STAFF" && !(await hasPermission(user.role, partyType === "DEALER" ? "dealer.manage" : "distributor.manage")) && !(await hasPermission(user.role, "kyc.verify"))) {
     throw new NetworkError("You cannot upload documents for this partner", 403);
   }
-  if (!(KYC_DOC_TYPES as readonly string[]).includes(input.docType)) throw new NetworkError("Choose a document type");
+  const info = await resolveDocType("PARTNER", input.docType).catch((e) => {
+    throw new NetworkError(e.message);
+  });
   if (!input.file && !input.number?.trim()) throw new NetworkError("Attach the file or enter the document number");
+  if (!info.builtin && !input.file) throw new NetworkError(`Attach the ${info.label}`);
+  if (!info.builtin && info.hasNumber && !input.number?.trim()) throw new NetworkError(`Enter the ${info.label} number`);
+  if (!info.builtin && info.hasExpiry && !input.validTill) throw new NetworkError(`Enter the date ${info.label} is valid till`);
   const bad = fileProblem(input.file);
   if (bad) throw new NetworkError(bad);
   const num = checkDocNumber(input.docType, input.number);

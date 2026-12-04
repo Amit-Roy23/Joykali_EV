@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, dt, Notice, rupees } from "@/components/workflow";
 import { RecruiterSelect } from "@/components/recruiterSelect";
 import { shrinkImage } from "@/components/employeeDocs";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
 
 export type PartyType = "DEALER" | "DISTRIBUTOR";
 
@@ -70,6 +71,11 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
   const [busy, setBusy] = useState(false);
   const [verifyFor, setVerifyFor] = useState<any>(null);
   const [remarks, setRemarks] = useState("");
+  const [addingType, setAddingType] = useState(false);
+  const label = (code: string) => data?.types?.find((t: any) => t.type === code)?.label || DOC_LABEL[code] || code;
+  const typeInfo = data?.types?.find((t: any) => t.type === form.docType);
+  const customNeedsNumber = typeInfo && !typeInfo.builtin && typeInfo.hasNumber;
+  const customNeedsExpiry = typeInfo && !typeInfo.builtin && typeInfo.hasExpiry;
 
   const load = useCallback(() => {
     api<any>(`/api/kyc/${partyType}/${partyId}`)
@@ -151,7 +157,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
                 r.status === "VERIFIED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : r.status === "MISSING" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-amber-50 text-amber-800 ring-amber-200"
               )}
             >
-              {DOC_LABEL[r.docType]}: {r.status === "MISSING" ? "missing" : r.status.toLowerCase()}
+              {r.label || DOC_LABEL[r.docType]}: {r.status === "MISSING" ? "missing" : r.status.toLowerCase()}
             </button>
           ))}
         </div>
@@ -166,7 +172,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
           {data.docs.map((d: any) => (
             <li key={d._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm">
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-slate-900">{d.docType === "OTHER" && d.title ? d.title : DOC_LABEL[d.docType] || d.docType}</p>
+                <p className="font-semibold text-slate-900">{d.docType === "OTHER" && d.title ? d.title : label(d.docType)}</p>
                 <p className="truncate text-xs text-slate-500">
                   {d.number || "—"}
                   {d.validTill ? ` · valid till ${dt(d.validTill)}` : ""}
@@ -200,15 +206,19 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
       <Modal isOpen={open} onClose={() => setOpen(false)} title="Upload a document" description="PDF, JPG or PNG up to 4 MB (phone photos are made smaller). The company verifies it before it counts.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Document">
-            <select id="kyc-type" className="field" value={form.docType} onChange={(e) => setForm({ ...form, docType: e.target.value })}>
-              {Object.entries(DOC_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
+            <select id="kyc-type" className="field" value={form.docType} onChange={(e) => (e.target.value === NEW_TYPE ? setAddingType(true) : setForm({ ...form, docType: e.target.value }))}>
+              {data?.types ? (
+                <DocTypeOptions types={data.types} canAdd={data.canAddType} />
+              ) : (
+                Object.entries(DOC_LABEL).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))
+              )}
             </select>
           </Field>
-          <Field label={form.docType === "GST" ? "GSTIN" : form.docType === "PAN" ? "PAN" : form.docType === "UDYAM" ? "Udyam number" : form.docType === "AADHAAR" ? "Aadhaar number" : "Number"}>
+          <Field label={form.docType === "GST" ? "GSTIN" : form.docType === "PAN" ? "PAN" : form.docType === "UDYAM" ? "Udyam number" : form.docType === "AADHAAR" ? "Aadhaar number" : customNeedsNumber ? `${typeInfo.label} number` : "Number"}>
             <Input
               id="kyc-number"
               className="font-mono"
@@ -222,7 +232,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
               <Input id="kyc-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
             </Field>
           )}
-          <Field label="Valid till (if it expires)">
+          <Field label={customNeedsExpiry ? "Valid till" : "Valid till (if it expires)"}>
             <Input id="kyc-valid" type="date" value={form.validTill} onChange={(e) => setForm({ ...form, validTill: e.target.value })} />
           </Field>
           <Field label="File">
@@ -233,13 +243,25 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button disabled={busy} onClick={upload}>
+          <Button id="kyc-save" disabled={busy || (customNeedsNumber && !form.number) || (customNeedsExpiry && !form.validTill) || (!!typeInfo && !typeInfo.builtin && !file)} onClick={upload}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" />} Upload
           </Button>
         </div>
       </Modal>
 
-      <Modal isOpen={!!verifyFor} onClose={() => setVerifyFor(null)} title={`Check ${DOC_LABEL[verifyFor?.docType] || ""}`} description="Compare the number with the attached file. Someone other than the uploader must verify.">
+      {addingType && (
+        <DocTypeForm
+          scope="PARTNER"
+          onClose={() => setAddingType(false)}
+          onSaved={(nt) => {
+            setAddingType(false);
+            setForm({ ...form, docType: nt.code, number: "" });
+            load();
+          }}
+        />
+      )}
+
+      <Modal isOpen={!!verifyFor} onClose={() => setVerifyFor(null)} title={`Check ${verifyFor ? label(verifyFor.docType) : ""}`} description="Compare the number with the attached file. Someone other than the uploader must verify.">
         <Field label="Remarks (required to reject)">
           <Input id="kyc-remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
         </Field>
