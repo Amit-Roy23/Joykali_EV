@@ -103,6 +103,17 @@ not the demo password.
 - **Dealer / distributor papers** — the KYC box now also takes the **Udyam certificate** and shows
   trade licence, PAN, GST and Udyam at the top. A GST certificate must match the GSTIN on the
   dealer's record, and the PAN must be the one inside that GSTIN.
+- **A paper that is not in the list (+ Add a new document type)** — in any upload window (Company
+  Documents, a dealer / distributor's KYC box, an employee's papers) open the *Document* list and pick
+  **+ Add a new document type…** at the bottom. Give the name (e.g. *Fire NOC*, *Shop rent agreement*,
+  *Driving licence*) and tick what it needs: a number, a valid-till date (dashboard warns before
+  expiry), several current copies, and whether **everyone should have it** (then it shows on the
+  checklist and in *Documents due*). The new type is selected at once and can be uploaded straight
+  away. All types are listed under *Settings → Document types* (company / dealer / employee tabs):
+  rename, change the ticks, **switch off** a type that is no longer needed (old uploads stay), or
+  **delete** one that was never used. Duplicate names (also of built-in types) are refused. Who can
+  add: Admin / Accounts for company papers, KYC / dealer managers for dealer papers, HR for employee
+  papers. Employees and dealers themselves cannot add types.
 - Files: PDF, JPG, PNG or WebP up to 4 MB (phone photos are made smaller before upload). The file
   itself is checked — a renamed file that is not really a PDF / image is refused.
 - **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision

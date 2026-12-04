@@ -199,6 +199,8 @@ const EXTRA_ROUTES: Array<{ prefix: string; permission?: string | string[]; titl
   { prefix: "/change-password", title: "Change Password" },
   // the person a cash box is being handed to opens this before they have cashier rights
   { prefix: "/accounts/handover/accept", title: "Accept Cash Handover" },
+  // document types: company papers (settings / accounts), partner papers (KYC), employee papers (HR)
+  { prefix: "/settings/document-types", permission: ["settings.manage", "accounts.manage", "kyc.verify", "dealer.manage", "hr.manage", "employee.manage"], title: "Document Types" },
   // a leaving employee downloads their own certificate
   { prefix: "/hr/no-dues/mine", permission: "hr.self", title: "My No Dues Certificate" },
 ];

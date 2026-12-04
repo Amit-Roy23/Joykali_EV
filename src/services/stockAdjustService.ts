@@ -35,7 +35,8 @@ const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0,
 function dateOf(d?: string) {
   const day = d && YMD.test(d) ? d : istToday();
   if (day > istToday()) throw new AdjustError("The date cannot be in the future");
-  return { day, at: new Date(`${day}T12:00:00+05:30`) };
+  // noon on that day, but never later than now (an opening dated today is not in the future)
+  return { day, at: new Date(Math.min(new Date(`${day}T12:00:00+05:30`).getTime(), Date.now())) };
 }
 
 function costPaise(v: any, label: string) {
@@ -296,7 +297,9 @@ export async function adjustVehicle(user: JWTPayload, input: { chassisNumber?: s
 /** Every adjustment and opening entry (items and vehicles), newest first. */
 export async function adjustmentRegister(q: { from?: string; to?: string; kind?: string }) {
   const from = q.from && YMD.test(q.from) ? new Date(`${q.from}T00:00:00+05:30`) : new Date(Date.now() - 90 * 86400000);
-  const to = q.to && YMD.test(q.to) ? new Date(`${q.to}T23:59:59.999+05:30`) : new Date();
+  // default: to the end of today (IST) — opening entries dated today are stamped at noon
+  const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const to = new Date(`${q.to && YMD.test(q.to) ? q.to : todayIst}T23:59:59.999+05:30`);
   const [moves, vmoves, missing] = await Promise.all([
     q.kind === "VEHICLE"
       ? []

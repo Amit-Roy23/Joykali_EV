@@ -7,6 +7,7 @@ import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice } from "@/components/workflow";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
 
 export const EMP_DOC_LABEL: Record<string, string> = {
   PHOTO: "Photo",
@@ -96,13 +97,14 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
   };
   if (!d) return err ? <Notice>{err}</Notice> : null;
   const missing = d.checklist.filter((c: any) => c.status === "MISSING").length;
+  const label = (code: string) => d.types?.find((t: any) => t.type === code)?.label || EMP_DOC_LABEL[code] || code;
   return (
     <Card className="lg:col-span-2" id="emp-docs">
       <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
         <div>
           <CardTitle>{self ? "My documents" : "Documents & joining papers"}</CardTitle>
           <CardDescription>
-            {missing ? <span className="text-rose-700">{missing} of 4 required papers missing</span> : <span className="text-emerald-700">Photo, Aadhaar, PAN and appointment letter on file</span>}
+            {missing ? <span className="text-rose-700">{missing} of {d.checklist.length} required papers missing</span> : <span className="text-emerald-700">All {d.checklist.length} required papers on file</span>}
             {" · "}kept for PF, ESI and audits; verified by HR
           </CardDescription>
         </div>
@@ -135,7 +137,7 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
       <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
         {d.docs.length === 0 && <li className="px-5 py-3 text-slate-500">Nothing uploaded yet.</li>}
         {d.docs.map((x: any) => (
-          <DocRow key={x._id} x={x} canVerify={d.canVerify} self={self} act={act} />
+          <DocRow key={x._id} x={x} label={label(x.docType)} canVerify={d.canVerify} self={self} act={act} />
         ))}
       </ul>
       {d.history.length > 0 && (
@@ -148,7 +150,7 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
               {d.history.map((x: any) => (
                 <li key={x._id} className="flex items-center gap-2 py-1.5">
                   <span className="flex-1">
-                    {EMP_DOC_LABEL[x.docType]} {x.number ? `· ${x.docType === "AADHAAR" ? maskAadhaar(x.number) : x.number}` : ""} · replaced {dt(x.replacedAt)}
+                    {label(x.docType)} {x.number ? `· ${x.docType === "AADHAAR" ? maskAadhaar(x.number) : x.number}` : ""} · replaced {dt(x.replacedAt)}
                   </span>
                   {x.file && (
                     <a className="font-semibold text-brand-700" href={`/api/files/${x.file}`} target="_blank" rel="noreferrer">
@@ -164,6 +166,8 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
       {up && (
         <UploadDoc
           employeeId={employeeId}
+          types={d.types}
+          canAddType={d.canAddType}
           docType={up === "OTHER_PICK" ? "" : up}
           existing={d.docs.find((x: any) => x.docType === up)}
           onClose={() => setUp(null)}
@@ -179,11 +183,11 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
   );
 }
 
-function DocRow({ x, canVerify, self, act }: { x: any; canVerify: boolean; self: boolean; act: (fn: () => Promise<any>, ok: string) => void }) {
+function DocRow({ x, label, canVerify, self, act }: { x: any; label: string; canVerify: boolean; self: boolean; act: (fn: () => Promise<any>, ok: string) => void }) {
   return (
     <li className="flex flex-wrap items-center gap-2 px-5 py-2.5" data-row={x.docType}>
       <span className="min-w-0 flex-1">
-        <span className="font-semibold">{x.docType === "OTHER" && x.title ? x.title : EMP_DOC_LABEL[x.docType]}</span>
+        <span className="font-semibold">{x.docType === "OTHER" && x.title ? x.title : label}</span>
         <span className="text-xs text-slate-500">
           {x.number ? ` · ${x.docType === "AADHAAR" ? maskAadhaar(x.number) : x.number}` : ""} · {dt(x.createdAt)}
           {x.uploadedByName ? ` by ${x.uploadedByName}` : ""}
@@ -197,7 +201,7 @@ function DocRow({ x, canVerify, self, act }: { x: any; canVerify: boolean; self:
       {x.verified ? (
         <span className="text-xs font-semibold text-emerald-700">verified by {x.verifiedByName}</span>
       ) : canVerify ? (
-        <Button size="sm" variant="outline" onClick={() => act(() => api(`/api/hr/documents/verify/${x._id}`, { method: "POST" }), `${EMP_DOC_LABEL[x.docType]} verified`)}>
+        <Button size="sm" variant="outline" onClick={() => act(() => api(`/api/hr/documents/verify/${x._id}`, { method: "POST" }), `${label} verified`)}>
           <BadgeCheck className="h-4 w-4" /> Verify
         </Button>
       ) : (
@@ -208,7 +212,7 @@ function DocRow({ x, canVerify, self, act }: { x: any; canVerify: boolean; self:
           size="sm"
           variant="ghost"
           title="Delete this upload"
-          onClick={() => confirm(`Delete this ${EMP_DOC_LABEL[x.docType].toLowerCase()}${self ? "" : " upload"}?`) && act(() => api(`/api/hr/documents/remove/${x._id}`, { method: "DELETE" }), "Deleted")}
+          onClick={() => confirm(`Delete this ${label.toLowerCase()}${self ? "" : " upload"}?`) && act(() => api(`/api/hr/documents/remove/${x._id}`, { method: "DELETE" }), "Deleted")}
         >
           <Trash2 className="h-4 w-4 text-rose-500" />
         </Button>
@@ -217,38 +221,39 @@ function DocRow({ x, canVerify, self, act }: { x: any; canVerify: boolean; self:
   );
 }
 
-function UploadDoc({ employeeId, docType, existing, onClose, onDone }: { employeeId: string; docType: string; existing?: any; onClose: () => void; onDone: (m: string) => void }) {
+function UploadDoc({ employeeId, types: initialTypes, canAddType, docType, existing, onClose, onDone }: { employeeId: string; types?: any[]; canAddType?: boolean; docType: string; existing?: any; onClose: () => void; onDone: (m: string) => void }) {
   const [type, setType] = useState(docType || "AADHAAR");
+  const [types, setTypes] = useState<any[]>(initialTypes || Object.entries(EMP_DOC_LABEL).map(([k, v]) => ({ type: k, label: v, builtin: true, active: true })));
+  const [adding, setAdding] = useState(false);
+  const info = types.find((t) => t.type === type);
+  const tLabel = info?.label || EMP_DOC_LABEL[type] || type;
+  const customNumber = !!info && !info.builtin && info.hasNumber;
   const [number, setNumber] = useState("");
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const needsNumber = type === "AADHAAR" || type === "PAN";
+  const needsNumber = type === "AADHAAR" || type === "PAN" || customNumber;
   const numberBad = type === "PAN" ? number.length > 0 && !PAN_OK(number) : type === "AADHAAR" ? number.length > 0 && !AADHAAR_SHAPE(number) : false;
   const submit = async () => {
     setBusy(true);
     setErr(null);
     try {
       const r = await uploadEmployeeDoc(employeeId, type, file!, number, title);
-      onDone(`${EMP_DOC_LABEL[type]} uploaded${r.replaced ? " — the older copy is kept under history" : ""}.${r.warnings?.length ? " " + r.warnings.join(" ") : ""}`);
+      onDone(`${tLabel} uploaded${r.replaced ? " — the older copy is kept under history" : ""}.${r.warnings?.length ? " " + r.warnings.join(" ") : ""}`);
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);
     }
   };
   return (
-    <Modal isOpen onClose={onClose} title={existing ? `Replace ${EMP_DOC_LABEL[type]}` : `Upload ${docType ? EMP_DOC_LABEL[type] : "a document"}`} description="PDF, JPG or PNG up to 4 MB — a phone photo is fine, it is made smaller before upload.">
+    <Modal isOpen onClose={onClose} title={existing ? `Replace ${tLabel}` : `Upload ${docType ? tLabel : "a document"}`} description="PDF, JPG or PNG up to 4 MB — a phone photo is fine, it is made smaller before upload.">
       <div className="grid gap-3 sm:grid-cols-2">
         {!docType && (
           <div className="space-y-1.5 sm:col-span-2">
             <Label>Document</Label>
-            <select id="ud-type" className="field" value={type} onChange={(e) => (setType(e.target.value), setNumber(""))}>
-              {Object.entries(EMP_DOC_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
+            <select id="ud-type" className="field" value={type} onChange={(e) => (e.target.value === NEW_TYPE ? setAdding(true) : (setType(e.target.value), setNumber("")))}>
+              <DocTypeOptions types={types} canAdd={canAddType} />
             </select>
           </div>
         )}
@@ -260,7 +265,7 @@ function UploadDoc({ employeeId, docType, existing, onClose, onDone }: { employe
         )}
         {type !== "PHOTO" && (
           <div className="space-y-1.5">
-            <Label>{type === "AADHAAR" ? "Aadhaar number" : type === "PAN" ? "PAN" : "Number (optional)"}</Label>
+            <Label>{type === "AADHAAR" ? "Aadhaar number" : type === "PAN" ? "PAN" : customNumber ? `${tLabel} number` : "Number (optional)"}</Label>
             <Input
               id="ud-number"
               inputMode={type === "AADHAAR" ? "numeric" : undefined}
@@ -277,7 +282,19 @@ function UploadDoc({ employeeId, docType, existing, onClose, onDone }: { employe
           <Input id="ud-file" type="file" accept={type === "PHOTO" ? "image/*" : ACCEPT} onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </div>
       </div>
-      {existing && <p className="mt-3 text-xs text-slate-500">The current copy (uploaded {dt(existing.createdAt)}) moves to history.</p>}
+      {existing && !info?.multiple && <p className="mt-3 text-xs text-slate-500">The current copy (uploaded {dt(existing.createdAt)}) moves to history.</p>}
+      {adding && (
+        <DocTypeForm
+          scope="EMPLOYEE"
+          onClose={() => setAdding(false)}
+          onSaved={(nt) => {
+            setAdding(false);
+            setTypes([...types.filter((x) => x.type !== "OTHER"), { type: nt.code, label: nt.label, hasNumber: nt.hasNumber, multiple: nt.multiple, required: nt.required, builtin: false, active: true }, ...types.filter((x) => x.type === "OTHER")]);
+            setType(nt.code);
+            setNumber("");
+          }}
+        />
+      )}
       {err && <Notice className="mt-3">{err}</Notice>}
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>

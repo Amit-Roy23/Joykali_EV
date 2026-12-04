@@ -11,7 +11,7 @@ export const REQUIRED_KYC: KycDocType[] = ["GST", "PAN", "AGREEMENT"];
 export interface IPartyDocument extends Document {
   partyType: "DEALER" | "DISTRIBUTOR";
   party: mongoose.Types.ObjectId;
-  docType: KycDocType;
+  docType: KycDocType | `C_${string}`;
   number?: string;
   /** For OTHER: what the paper is. */
   title?: string;
@@ -32,7 +32,8 @@ const PartyDocumentSchema = new Schema<IPartyDocument>(
   {
     partyType: { type: String, enum: ["DEALER", "DISTRIBUTOR"], required: true },
     party: { type: Schema.Types.ObjectId, required: true, index: true },
-    docType: { type: String, enum: KYC_DOC_TYPES as unknown as string[], required: true },
+    // built-in types, or a type added later (code "C_…", see DocType)
+      docType: { type: String, required: true, validate: { validator: (v: string) => (KYC_DOC_TYPES as readonly string[]).includes(v) || /^C_[A-Z0-9_]{2,40}$/.test(v), message: "Unknown document type" } },
     number: { type: String, trim: true, uppercase: true },
     title: { type: String, trim: true },
     validTill: { type: Date, default: null },

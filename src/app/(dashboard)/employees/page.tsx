@@ -67,6 +67,7 @@ export default function EmployeesListPage() {
   const [gaps, setGaps] = useState<any>(null);
   const [showGaps, setShowGaps] = useState(false);
   useEffect(() => {
+    if (!can("employee.manage") && !can("hr.manage")) return;
     fetch("/api/hr/documents/gaps")
       .then((r) => r.json())
       .then((r) => r.success && setGaps(r.data))
