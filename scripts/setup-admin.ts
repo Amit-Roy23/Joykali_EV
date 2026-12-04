@@ -49,7 +49,7 @@ async function main() {
       state: "West Bengal",
       pincode: "700001",
       stateCode: "19",
-      gstin: "19AAAAA0000A1Z5",
+      gstin: "19AAAAA0000A1ZZ",
       pan: "AAAAA0000A",
       phone: "+91 00000 00000",
       email,

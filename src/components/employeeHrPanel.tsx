@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, IdCard } from "lucide-react";
+import { IdCard } from "lucide-react";
+import { EmployeeDocuments } from "@/components/employeeDocs";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -15,7 +16,6 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
   const isHr = can("hr.manage");
   const [deps, setDeps] = useState<any[]>([]);
   const [shifts, setShifts] = useState<any[]>([]);
-  const [docs, setDocs] = useState<any[]>([]);
   const [month, setMonth] = useState<any>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -31,9 +31,8 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
   });
   const id = String(employee._id);
   const load = useCallback(() => {
-    if (isHr || String(user?.userId) === id) api<any[]>(`/api/hr/documents/${id}`).then(setDocs).catch(() => setDocs([]));
     api<any>(`/api/hr/attendance?employeeId=${id}`).then(setMonth).catch(() => setMonth(null));
-  }, [id, isHr, user?.userId]);
+  }, [id]);
   useEffect(() => {
     load();
     if (isHr) {
@@ -138,50 +137,7 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
         </CardHeader>
         <div className="px-5 pb-5">{month && <MonthGrid days={month.days} />}</div>
       </Card>
-      {(isHr || String(user?.userId) === id) && (
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Documents & joining papers</CardTitle>
-            <CardDescription>Verified by HR (not by the person who uploaded them)</CardDescription>
-          </CardHeader>
-          <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
-            {docs.length === 0 && <li className="px-5 py-3 text-slate-500">No documents yet.</li>}
-            {docs.map((d) => (
-              <li key={d._id} className="flex flex-wrap items-center gap-2 px-5 py-2.5">
-                <span className="min-w-0 flex-1">
-                  {d.docType.replace(/_/g, " ").toLowerCase()} {d.number ? `· ${d.number}` : ""}
-                </span>
-                {d.file && (
-                  <a className="text-xs font-semibold text-brand-700" href={`/api/files/${d.file}`} target="_blank" rel="noreferrer">
-                    View
-                  </a>
-                )}
-                {d.verified ? (
-                  <span className="text-xs font-semibold text-emerald-700">verified by {d.verifiedByName}</span>
-                ) : isHr ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={async () => {
-                      setErr(null);
-                      try {
-                        await api(`/api/hr/documents/verify/${d._id}`, { method: "POST" });
-                        load();
-                      } catch (e: any) {
-                        setErr(e.message);
-                      }
-                    }}
-                  >
-                    <BadgeCheck className="h-4 w-4" /> Verify
-                  </Button>
-                ) : (
-                  <span className="text-xs text-amber-700">pending</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      {(isHr || can("employee.manage") || String(user?.userId) === id) && <EmployeeDocuments employeeId={id} self={String(user?.userId) === id} />}
     </div>
   );
 }

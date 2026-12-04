@@ -88,6 +88,23 @@ not the demo password.
   team, dealers / distributors, showroom / warehouse and incentive schemes move to the new person
   with dated history. Cash is not moved this way — hand the cash box over under *Accounts → Cash
   Handover*. Handing over from someone who is still working (a transfer) needs an extra tick.
+- **Employee documents** — *Add employee* has a **Joining documents** box: photo, Aadhaar card (with
+  the number), PAN card and appointment letter. They can also be added later on the person's page
+  (**Documents & joining papers**), and each employee can upload their own under *My HR → Profile*.
+  The Aadhaar number is checked (check digit) and cannot belong to two employees; PAN must look like
+  ABCDE1234F. A new upload replaces the old copy (kept under history). HR verifies each paper — not
+  the person who uploaded it. A verified paper cannot be deleted, only replaced. *Employees →
+  Documents due* lists everyone still missing one of the four papers.
+- **Company documents** — *Insights & Admin → Company Documents* (also linked from Company Settings):
+  trade licence, PAN, GST certificate, Udyam, partnership deed, shop licence, PF / ESI registration,
+  professional tax, cancelled cheque, OEM agreement, insurance and others. GSTIN, PAN and Udyam numbers
+  are checked, and the GSTIN must carry the company PAN. Give the *valid till* date for papers that
+  expire: the dashboard warns 30 days ahead and after expiry. Admin and Accounts upload; HR can view.
+- **Dealer / distributor papers** — the KYC box now also takes the **Udyam certificate** and shows
+  trade licence, PAN, GST and Udyam at the top. A GST certificate must match the GSTIN on the
+  dealer's record, and the PAN must be the one inside that GSTIN.
+- Files: PDF, JPG, PNG or WebP up to 4 MB (phone photos are made smaller before upload). The file
+  itself is checked — a renamed file that is not really a PDF / image is refused.
 - **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision
   waiting for approval can be **edited** (approvals start again) or **withdrawn**.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.

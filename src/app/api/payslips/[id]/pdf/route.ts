@@ -45,7 +45,7 @@ export async function GET(
       city: dbSetting?.city || "Kolkata",
       state: dbSetting?.state || "West Bengal",
       pincode: dbSetting?.pincode || "700124",
-      gstin: dbSetting?.gstin || "19AAACJ1234F1Z5",
+      gstin: dbSetting?.gstin || "19AAACJ1234F1ZY",
       pan: dbSetting?.pan || "AAACJ1234F",
     };
 

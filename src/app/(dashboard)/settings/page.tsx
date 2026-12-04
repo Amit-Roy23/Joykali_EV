@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Settings, Save, Building, ShieldCheck, Check } from "lucide-react";
+import { Settings, Save, Building, ShieldCheck, Check, FolderLock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -70,6 +70,18 @@ export default function SettingsPage() {
           </span>
         )}
       </div>
+
+      <a
+        href="/settings/documents"
+        id="settings-docs-link"
+        className="flex items-center gap-3 rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm hover:border-brand-300"
+      >
+        <FolderLock className="h-5 w-5 text-brand-700" />
+        <span className="flex-1">
+          <b>Company documents</b> — trade licence, PAN card, GST certificate, Udyam certificate, PF / ESI registration and other company papers.
+        </span>
+        <span className="font-semibold text-brand-700">Open →</span>
+      </a>
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Company Profile */}

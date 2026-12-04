@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  FolderLock,
   Receipt,
   PlusCircle,
   Warehouse,
@@ -183,6 +184,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Reports", href: "/reports", icon: BarChart3, permission: "reports.view" },
       { title: "Company Settings", href: "/settings", icon: Settings, permission: "settings.manage" },
+      { title: "Company Documents", href: "/settings/documents", icon: FolderLock, permission: ["settings.manage", "accounts.view", "hr.manage"], audience: "staff" },
       { title: "Roles & Access", href: "/settings/roles", icon: ShieldCheck, permission: "settings.manage" },
       { title: "Audit Log", href: "/settings/audit", icon: History, permission: "audit.view" },
     ],

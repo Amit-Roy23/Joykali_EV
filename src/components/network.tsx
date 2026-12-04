@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, dt, Notice, rupees } from "@/components/workflow";
 import { RecruiterSelect } from "@/components/recruiterSelect";
+import { shrinkImage } from "@/components/employeeDocs";
 
 export type PartyType = "DEALER" | "DISTRIBUTOR";
 
@@ -41,6 +42,7 @@ const DOC_LABEL: Record<string, string> = {
   PAN: "PAN card",
   AADHAAR: "Aadhaar",
   TRADE_LICENSE: "Trade licence",
+  UDYAM: "Udyam (MSME) certificate",
   CANCELLED_CHEQUE: "Cancelled cheque",
   AGREEMENT: "Signed agreement",
   PHOTO: "Shop photo",
@@ -63,7 +65,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ docType: "GST", number: "", validTill: "" });
+  const [form, setForm] = useState({ docType: "GST", number: "", validTill: "", title: "" });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [verifyFor, setVerifyFor] = useState<any>(null);
@@ -84,12 +86,13 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
       fd.set("docType", form.docType);
       fd.set("number", form.number);
       fd.set("validTill", form.validTill);
-      if (file) fd.set("file", file);
+      fd.set("title", form.title);
+      if (file) fd.set("file", await shrinkImage(file));
       const res = await fetch(`/api/kyc/${partyType}/${partyId}`, { method: "POST", body: fd });
       const j = await res.json();
       if (!res.ok || !j.success) throw new Error(j.error || "Upload failed");
       setOpen(false);
-      setForm({ docType: "GST", number: "", validTill: "" });
+      setForm({ docType: "GST", number: "", validTill: "", title: "" });
       setFile(null);
       load();
     } catch (e: any) {
@@ -129,11 +132,30 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
           </CardDescription>
         </div>
         {canUpload && (
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+          <Button size="sm" variant="outline" id="kyc-upload" onClick={() => setOpen(true)}>
             <FileUp className="h-3.5 w-3.5" /> Upload
           </Button>
         )}
       </CardHeader>
+      {data?.recommended && (
+        <div className="flex flex-wrap gap-1.5 px-5 pb-3" id="kyc-recommended">
+          {data.recommended.map((r: any) => (
+            <button
+              key={r.docType}
+              data-doc={r.docType}
+              data-status={r.status}
+              disabled={!canUpload}
+              onClick={() => (setForm({ docType: r.docType, number: "", validTill: "", title: "" }), setOpen(true))}
+              className={cn(
+                "rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset",
+                r.status === "VERIFIED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : r.status === "MISSING" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-amber-50 text-amber-800 ring-amber-200"
+              )}
+            >
+              {DOC_LABEL[r.docType]}: {r.status === "MISSING" ? "missing" : r.status.toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
       {error && <Notice className="mx-5 mb-4">{error}</Notice>}
       {!data ? (
         <Skeleton className="mx-5 mb-5 h-24" />
@@ -144,7 +166,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
           {data.docs.map((d: any) => (
             <li key={d._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm">
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-slate-900">{DOC_LABEL[d.docType] || d.docType}</p>
+                <p className="font-semibold text-slate-900">{d.docType === "OTHER" && d.title ? d.title : DOC_LABEL[d.docType] || d.docType}</p>
                 <p className="truncate text-xs text-slate-500">
                   {d.number || "—"}
                   {d.validTill ? ` · valid till ${dt(d.validTill)}` : ""}
@@ -175,7 +197,7 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
         </ul>
       )}
 
-      <Modal isOpen={open} onClose={() => setOpen(false)} title="Upload a document" description="PDF, JPG or PNG up to 2 MB. The company verifies it before it counts.">
+      <Modal isOpen={open} onClose={() => setOpen(false)} title="Upload a document" description="PDF, JPG or PNG up to 4 MB (phone photos are made smaller). The company verifies it before it counts.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Document">
             <select id="kyc-type" className="field" value={form.docType} onChange={(e) => setForm({ ...form, docType: e.target.value })}>
@@ -186,9 +208,20 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
               ))}
             </select>
           </Field>
-          <Field label="Number (GSTIN, PAN…)">
-            <Input id="kyc-number" value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value.toUpperCase() })} />
+          <Field label={form.docType === "GST" ? "GSTIN" : form.docType === "PAN" ? "PAN" : form.docType === "UDYAM" ? "Udyam number" : form.docType === "AADHAAR" ? "Aadhaar number" : "Number"}>
+            <Input
+              id="kyc-number"
+              className="font-mono"
+              placeholder={({ GST: "19ABCDE1234F1Z5", PAN: "ABCDE1234F", UDYAM: "UDYAM-WB-10-0012345", AADHAAR: "12 digits" } as Record<string, string>)[form.docType] || ""}
+              value={form.number}
+              onChange={(e) => setForm({ ...form, number: e.target.value.toUpperCase() })}
+            />
           </Field>
+          {form.docType === "OTHER" && (
+            <Field label="What is it?" className="sm:col-span-2">
+              <Input id="kyc-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </Field>
+          )}
           <Field label="Valid till (if it expires)">
             <Input id="kyc-valid" type="date" value={form.validTill} onChange={(e) => setForm({ ...form, validTill: e.target.value })} />
           </Field>

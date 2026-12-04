@@ -369,10 +369,20 @@ export const ExpenseClaim = model<IExpenseClaim>(
 
 /* ---------------- Employee documents ---------------- */
 export const EMPLOYEE_DOC_TYPES = ["PHOTO", "AADHAAR", "PAN", "OFFER_LETTER", "APPOINTMENT_LETTER", "EDUCATION", "EXPERIENCE", "BANK_PROOF", "POLICE_VERIFICATION", "OTHER"] as const;
+/** Papers every employee should have on file (PF / ESI registration, audits). */
+export const REQUIRED_EMPLOYEE_DOCS = ["PHOTO", "AADHAAR", "PAN", "APPOINTMENT_LETTER"] as const;
+/** One current copy each: a new upload replaces the old one (kept as history). */
+export const SINGLE_EMPLOYEE_DOCS = ["PHOTO", "AADHAAR", "PAN", "OFFER_LETTER", "APPOINTMENT_LETTER", "BANK_PROOF", "POLICE_VERIFICATION"];
 export interface IEmployeeDocument extends Document {
   employee: mongoose.Types.ObjectId;
   docType: (typeof EMPLOYEE_DOC_TYPES)[number];
   number?: string;
+  /** For OTHER / EDUCATION / EXPERIENCE: what it is (e.g. "Class 12 marksheet"). */
+  title?: string;
+  /** A newer copy of the same paper was uploaded. */
+  replaced?: boolean;
+  replacedAt?: Date | null;
+  uploadedByName?: string;
   file?: mongoose.Types.ObjectId | null;
   fileName?: string;
   verified: boolean;
@@ -387,6 +397,10 @@ export const EmployeeDocument = model<IEmployeeDocument>(
       employee: ref("User", { required: true, index: true }),
       docType: { type: String, enum: EMPLOYEE_DOC_TYPES as unknown as string[], required: true },
       number: { type: String, trim: true },
+      title: { type: String, trim: true },
+      replaced: { type: Boolean, default: false, index: true },
+      replacedAt: { type: Date, default: null },
+      uploadedByName: { type: String },
       file: ref("StoredFile", { default: null }),
       fileName: { type: String },
       verified: { type: Boolean, default: false },

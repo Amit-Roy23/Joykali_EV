@@ -1,7 +1,9 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 
 /** KYC and agreement papers of a distributor / dealer. Company staff verify them. */
-export const KYC_DOC_TYPES = ["GST", "PAN", "AADHAAR", "TRADE_LICENSE", "CANCELLED_CHEQUE", "AGREEMENT", "PHOTO", "OTHER"] as const;
+export const KYC_DOC_TYPES = ["GST", "PAN", "AADHAAR", "TRADE_LICENSE", "UDYAM", "CANCELLED_CHEQUE", "AGREEMENT", "PHOTO", "OTHER"] as const;
+/** Also asked for (not needed to activate): the four papers of a firm. */
+export const RECOMMENDED_KYC: KycDocType[] = ["TRADE_LICENSE", "PAN", "GST", "UDYAM"];
 export type KycDocType = (typeof KYC_DOC_TYPES)[number];
 /** Needed before a partner account can be activated. */
 export const REQUIRED_KYC: KycDocType[] = ["GST", "PAN", "AGREEMENT"];
@@ -11,6 +13,8 @@ export interface IPartyDocument extends Document {
   party: mongoose.Types.ObjectId;
   docType: KycDocType;
   number?: string;
+  /** For OTHER: what the paper is. */
+  title?: string;
   validTill?: Date | null;
   file?: mongoose.Types.ObjectId | null;
   fileName?: string;
@@ -30,6 +34,7 @@ const PartyDocumentSchema = new Schema<IPartyDocument>(
     party: { type: Schema.Types.ObjectId, required: true, index: true },
     docType: { type: String, enum: KYC_DOC_TYPES as unknown as string[], required: true },
     number: { type: String, trim: true, uppercase: true },
+    title: { type: String, trim: true },
     validTill: { type: Date, default: null },
     file: { type: Schema.Types.ObjectId, ref: "StoredFile", default: null },
     fileName: { type: String },
