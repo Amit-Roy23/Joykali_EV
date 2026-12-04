@@ -9,7 +9,8 @@ import { LedgerEntry } from "@/models/LedgerEntry";
 import { StockMovement } from "@/models/StockMovement";
 import { PartnerSale } from "@/models/PartnerSale";
 import { DeliveryOrder } from "@/models/DeliveryOrder";
-import { PartyDocument, REQUIRED_KYC, KYC_DOC_TYPES, KycDocType } from "@/models/PartyDocument";
+import { PartyDocument, REQUIRED_KYC, RECOMMENDED_KYC, KYC_DOC_TYPES, KycDocType } from "@/models/PartyDocument";
+import { checkDocNumber, fileProblem } from "@/lib/docRules";
 import { SecurityDeposit } from "@/models/SecurityDeposit";
 import { PartnerTarget } from "@/models/PartnerTarget";
 import { Territory, TerritoryKind } from "@/models/Territory";
@@ -47,14 +48,16 @@ export async function listPartyDocuments(user: JWTPayload, partyType: PartyType,
   const access = await canActOnParty(user, partyType, partyId);
   if (!access.ok) throw new NetworkError("Partner not found", 404);
   const docs = await PartyDocument.find({ partyType, party: oid(partyId) }).sort({ docType: 1, createdAt: -1 }).lean();
-  return { docs, kyc: kycStatus(docs as any), canVerify: !isPartnerRole(user.role) && (await hasPermission(user.role, "kyc.verify")) };
+  const onFile = (t: string) => docs.find((d: any) => d.docType === t && d.status !== "REJECTED");
+  const recommended = RECOMMENDED_KYC.map((t) => ({ docType: t, status: !onFile(t) ? "MISSING" : onFile(t)!.status }));
+  return { docs, kyc: kycStatus(docs as any), recommended, canVerify: !isPartnerRole(user.role) && (await hasPermission(user.role, "kyc.verify")) };
 }
 
 export async function uploadPartyDocument(
   user: JWTPayload,
   partyType: PartyType,
   partyId: string,
-  input: { docType: string; number?: string; validTill?: string; file?: { name: string; type: string; data: Buffer } | null }
+  input: { docType: string; number?: string; title?: string; validTill?: string; file?: { name: string; type: string; data: Buffer } | null }
 ) {
   const access = await canActOnParty(user, partyType, partyId);
   if (!access.ok) throw new NetworkError("Partner not found", 404);
@@ -63,10 +66,19 @@ export async function uploadPartyDocument(
   }
   if (!(KYC_DOC_TYPES as readonly string[]).includes(input.docType)) throw new NetworkError("Choose a document type");
   if (!input.file && !input.number?.trim()) throw new NetworkError("Attach the file or enter the document number");
-  if (input.file) {
-    if (input.file.data.length > 2 * 1024 * 1024) throw new NetworkError("File is larger than 2 MB");
-    if (!/^(application\/pdf|image\/(png|jpe?g|webp))$/.test(input.file.type)) throw new NetworkError("Upload a PDF, JPG, PNG or WebP file");
-  }
+  const bad = fileProblem(input.file);
+  if (bad) throw new NetworkError(bad);
+  const num = checkDocNumber(input.docType, input.number);
+  if (num.error) throw new NetworkError(num.error);
+  input.number = num.number;
+  if (["GST", "PAN", "UDYAM"].includes(input.docType) && !num.number) throw new NetworkError(`Enter the ${input.docType === "GST" ? "GSTIN" : input.docType === "UDYAM" ? "Udyam number" : "PAN"} as well`);
+  if (input.docType === "OTHER" && String(input.title || "").trim().length < 2) throw new NetworkError("Say what the document is");
+  // The papers must belong to this firm: GSTIN as on its record, PAN inside that GSTIN.
+  const Model: any = partyType === "DEALER" ? Dealer : Distributor;
+  const party: any = await Model.findById(partyId).select("gstin").lean();
+  const gstin = String(party?.gstin || "").toUpperCase();
+  if (input.docType === "GST" && gstin && gstin !== num.number) throw new NetworkError(`The GSTIN on this ${partyType === "DEALER" ? "dealer" : "distributor"}'s record is ${gstin} — correct the record first if the certificate is right`);
+  if (input.docType === "PAN" && /^\d{2}[A-Z]{5}\d{4}[A-Z]/.test(gstin) && gstin.slice(2, 12) !== num.number) throw new NetworkError(`This PAN does not match the GSTIN ${gstin} (PAN ${gstin.slice(2, 12)}) — for a proprietor upload the firm's PAN`);
   const validTill = input.validTill ? new Date(input.validTill) : null;
   if (validTill && Number.isNaN(+validTill)) throw new NetworkError("Invalid validity date");
   let fileId = null;
@@ -79,6 +91,7 @@ export async function uploadPartyDocument(
     party: oid(partyId),
     docType: input.docType as KycDocType,
     number: input.number?.trim(),
+    title: String(input.title || "").trim().slice(0, 80) || undefined,
     validTill,
     file: fileId,
     fileName: input.file?.name,

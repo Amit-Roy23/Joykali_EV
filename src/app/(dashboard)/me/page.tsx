@@ -1,4 +1,5 @@
 "use client";
+import { EmployeeDocuments } from "@/components/employeeDocs";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -511,8 +512,6 @@ function ProfileTab({ d, reload, onResign }: { d: any; reload: () => void; onRes
   const [form, setForm] = useState({ address: p.profile?.address || "", bloodGroup: p.profile?.bloodGroup || "", emergencyName: p.profile?.emergencyName || "", emergencyPhone: p.profile?.emergencyPhone || "", emergencyRelation: p.profile?.emergencyRelation || "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [doc, setDoc] = useState({ docType: "AADHAAR", number: "" });
-  const [file, setFile] = useState<File | null>(null);
   const save = async () => {
     setErr(null);
     try {
@@ -522,20 +521,6 @@ function ProfileTab({ d, reload, onResign }: { d: any; reload: () => void; onRes
     } catch (e: any) {
       setErr(e.message);
     }
-  };
-  const upload = async () => {
-    setErr(null);
-    const fd = new FormData();
-    fd.set("docType", doc.docType);
-    fd.set("number", doc.number);
-    if (file) fd.set("file", file);
-    const r = await fetch(`/api/hr/documents/${p._id}`, { method: "POST", body: fd });
-    const j = await r.json();
-    if (!r.ok || !j.success) return setErr(j.error || "Upload failed");
-    setDoc({ docType: "AADHAAR", number: "" });
-    setFile(null);
-    setMsg("Document uploaded — HR will verify it");
-    reload();
   };
   const r = d.resignation;
   return (
@@ -601,34 +586,7 @@ function ProfileTab({ d, reload, onResign }: { d: any; reload: () => void; onRes
           Save
         </Button>
       </Card>
-      <Card className="space-y-3 p-4">
-        <p className="font-display font-semibold">My documents</p>
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100 text-sm">
-          {d.docs.length === 0 && <li className="px-3 py-2 text-slate-500">Nothing uploaded yet.</li>}
-          {d.docs.map((x: any) => (
-            <li key={x._id} className="flex items-center justify-between gap-2 px-3 py-2">
-              <span>
-                {x.docType.replace(/_/g, " ").toLowerCase()} {x.number ? `· ${x.number}` : ""}
-              </span>
-              <span className={cn("text-xs font-semibold", x.verified ? "text-emerald-700" : "text-amber-700")}>{x.verified ? "verified" : "pending"}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <select id="doc-type" className="field" value={doc.docType} onChange={(e) => setDoc({ ...doc, docType: e.target.value })}>
-            {["PHOTO", "AADHAAR", "PAN", "BANK_PROOF", "EDUCATION", "EXPERIENCE", "OTHER"].map((t) => (
-              <option key={t} value={t}>
-                {t.replace("_", " ").toLowerCase()}
-              </option>
-            ))}
-          </select>
-          <Input id="doc-number" placeholder="Number" value={doc.number} onChange={(e) => setDoc({ ...doc, number: e.target.value.toUpperCase() })} />
-          <Input id="doc-file" type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-        </div>
-        <Button size="sm" variant="outline" onClick={upload}>
-          Upload
-        </Button>
-      </Card>
+      <EmployeeDocuments employeeId={String(p._id)} self />
       <Card className="space-y-3 p-4">
         <p className="font-display font-semibold">Resignation</p>
         {r ? (

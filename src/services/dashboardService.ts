@@ -1,3 +1,4 @@
+import { canViewCompanyDocs, companyDocAlerts } from "./companyDocService";
 import mongoose from "mongoose";
 import { Sale } from "@/models/Sale";
 import { Vehicle } from "@/models/Vehicle";
@@ -377,6 +378,14 @@ export async function getDashboardData(user: JWTPayload) {
   const expiring = fleetState.filter((x) => !x.c.locked && x.c.expiringSoon.length);
   if (locked.length) actions.push({ kind: "fleet", label: `${locked.length} truck${locked.length > 1 ? "s" : ""} locked: ${locked.map((x) => x.f.registrationNo).join(", ")}`, href: "/fleet", tone: "rose" });
   if (expiring.length) actions.push({ kind: "fleet", label: `Papers expiring soon on ${expiring.map((x) => x.f.registrationNo).join(", ")}`, href: "/fleet", tone: "amber" });
+  // Company papers expired / expiring in 30 days (trade licence, insurance …).
+  if (await canViewCompanyDocs(user)) {
+    const due = await companyDocAlerts();
+    const gone = due.filter((x) => x.state === "EXPIRED");
+    const soon = due.filter((x) => x.state === "EXPIRING");
+    if (gone.length) actions.push({ kind: "document", label: `Company paper expired: ${gone.map((x) => x.label).join(", ")}`, href: "/settings/documents", tone: "rose" });
+    if (soon.length) actions.push({ kind: "document", label: `Company paper expiring soon: ${soon.map((x) => `${x.label} (${x.days} d)`).join(", ")}`, href: "/settings/documents", tone: "amber" });
+  }
   if (draftSchemes > 0 && user.role === "ADMIN")
     actions.push({ kind: "scheme", label: `${draftSchemes} incentive scheme${draftSchemes > 1 ? "s" : ""} awaiting approval`, href: "/schemes", tone: "amber" });
   for (const r of openRuns) {

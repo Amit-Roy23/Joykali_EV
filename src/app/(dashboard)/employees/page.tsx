@@ -12,6 +12,11 @@ import { Avatar, EmptyState, PageHeader, RoleBadge, Skeleton, ROLE_SOLID, ROLE_S
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Modal } from "@/components/ui/modal";
+import { ACCEPT, EMP_DOC_LABEL, PAN_OK, uploadEmployeeDoc } from "@/components/employeeDocs";
+import { aadhaarValid } from "@/lib/docRules";
+import { FileWarning } from "lucide-react";
+
+const JOIN_DOCS = ["PHOTO", "AADHAAR", "PAN", "APPOINTMENT_LETTER"] as const;
 
 export default function EmployeesListPage() {
   const { can } = useSession();
@@ -56,6 +61,17 @@ export default function EmployeesListPage() {
     },
   });
   const [submitting, setSubmitting] = useState(false);
+  // Joining papers chosen in the form; uploaded right after the employee is created.
+  const [joinDocs, setJoinDocs] = useState<Record<string, File | null>>({});
+  const [aadhaarNo, setAadhaarNo] = useState("");
+  const [gaps, setGaps] = useState<any>(null);
+  const [showGaps, setShowGaps] = useState(false);
+  useEffect(() => {
+    fetch("/api/hr/documents/gaps")
+      .then((r) => r.json())
+      .then((r) => r.success && setGaps(r.data))
+      .catch(() => {});
+  }, []);
   const [postData, setPostData] = useState<any>(null);
   useEffect(() => {
     fetch("/api/posts")
@@ -124,6 +140,14 @@ export default function EmployeesListPage() {
       setFormError("The two passwords do not match");
       return;
     }
+    if (joinDocs.AADHAAR && !aadhaarValid(aadhaarNo)) {
+      setFormError("Enter a valid 12-digit Aadhaar number for the Aadhaar card (or remove the file)");
+      return;
+    }
+    if (joinDocs.PAN && !PAN_OK(form.salary.pan)) {
+      setFormError("Enter the PAN (ABCDE1234F) — it is saved with the PAN card");
+      return;
+    }
     setSubmitting(true);
     try {
       const { confirmPassword, ...body } = form;
@@ -139,15 +163,32 @@ export default function EmployeesListPage() {
         setSubmitting(false);
         return;
       }
+      // Joining papers: uploaded one by one; a failure does not undo the new employee.
+      const failed: string[] = [];
+      let uploaded = 0;
+      for (const t of JOIN_DOCS) {
+        const f = joinDocs[t];
+        if (!f) continue;
+        try {
+          await uploadEmployeeDoc(data.data._id, t, f, t === "AADHAAR" ? aadhaarNo : t === "PAN" ? form.salary.pan : "");
+          uploaded++;
+        } catch (x: any) {
+          failed.push(`${EMP_DOC_LABEL[t]}: ${x.message}`);
+        }
+      }
+      const docNote = failed.length ? ` Not uploaded — ${failed.join("; ")}. Upload from their profile → HR tab.` : uploaded ? ` ${uploaded} document${uploaded > 1 ? "s" : ""} uploaded.` : " No documents yet — upload them from their profile → HR tab.";
+      setJoinDocs({});
+      setAadhaarNo("");
       setIsModalOpen(false);
       setSubmitting(false);
       if (replaces && data.data?._id) {
+        if (failed.length) alert(docNote.trim());
         // straight back to the hand-over with the new joiner chosen
         window.location.href = `/employees/posts?handover=${replaces._id}&to=${data.data._id}`;
         return;
       }
       setCreated(
-        `${form.name} added. Login: ${form.email} with the password you set${form.mustChangePassword ? " — they will be asked to choose their own at the first sign-in" : ""}.`
+        `${form.name} added. Login: ${form.email} with the password you set${form.mustChangePassword ? " — they will be asked to choose their own at the first sign-in" : ""}.${docNote}`
       );
       setForm((f) => ({ ...f, name: "", email: "", phone: "", password: "", confirmPassword: "" }));
       fetchEmployees();
@@ -179,6 +220,11 @@ export default function EmployeesListPage() {
         description={`${employees.length} people · codes, roles, reporting lines and salary structures`}
         actions={
           <>
+            {gaps && gaps.rows.length > 0 && (
+              <Button size="sm" variant="outline" id="doc-gaps" onClick={() => setShowGaps(true)}>
+                <FileWarning className="h-4 w-4 text-amber-600" /> Documents due ({gaps.rows.length})
+              </Button>
+            )}
             <Link href="/employees/tree">
               <Button size="sm" variant="outline">
                 <GitBranch className="h-4 w-4" /> Org chart
@@ -311,6 +357,30 @@ export default function EmployeesListPage() {
             </Table>
           </Card>
         </>
+      )}
+
+      {showGaps && gaps && (
+        <Modal isOpen onClose={() => setShowGaps(false)} title="Employee documents due" description={`${gaps.complete} of ${gaps.total} active employees have photo, Aadhaar, PAN and appointment letter on file and verified.`} maxWidth="2xl">
+          <ul className="divide-y divide-slate-100 text-sm" id="gaps-list">
+            {gaps.rows.map((r: any) => (
+              <li key={r._id} className="flex flex-wrap items-center gap-2 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">
+                    {r.name} <span className="font-mono text-xs text-slate-500">{r.employeeCode}</span>
+                  </p>
+                  <p className="text-xs">
+                    {r.missing.length > 0 && <span className="text-rose-600">Missing: {r.missing.join(", ")}</span>}
+                    {r.missing.length > 0 && r.pending.length > 0 && " · "}
+                    {r.pending.length > 0 && <span className="text-amber-700">Waiting for HR: {r.pending.join(", ")}</span>}
+                  </p>
+                </div>
+                <Link href={`/employees/${r._id}#emp-docs`} className="text-xs font-semibold text-brand-700">
+                  Open
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Modal>
       )}
 
       <Modal
@@ -608,6 +678,32 @@ export default function EmployeesListPage() {
                   required
                 />
               </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 p-3" id="join-docs">
+            <p className="text-sm font-semibold">Joining documents</p>
+            <p className="mb-3 text-xs text-slate-500">Kept for PF, ESI and audits. PDF, JPG or PNG up to 4 MB (phone photos are made smaller). You can also add them later from the profile.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {JOIN_DOCS.map((t) => (
+                <div key={t}>
+                  <Label>{EMP_DOC_LABEL[t]}</Label>
+                  <Input id={`jd-${t}`} type="file" accept={t === "PHOTO" ? "image/*" : ACCEPT} className="mt-1" onChange={(e) => setJoinDocs({ ...joinDocs, [t]: e.target.files?.[0] || null })} />
+                  {t === "AADHAAR" && (
+                    <Input
+                      id="jd-aadhaar-no"
+                      className="mt-1.5 font-mono"
+                      inputMode="numeric"
+                      maxLength={12}
+                      placeholder="Aadhaar number (12 digits)"
+                      value={aadhaarNo}
+                      onChange={(e) => setAadhaarNo(e.target.value.replace(/\D/g, ""))}
+                    />
+                  )}
+                  {t === "AADHAAR" && aadhaarNo.length === 12 && !aadhaarValid(aadhaarNo) && <p className="mt-1 text-[11px] text-rose-600">This Aadhaar number is not valid — check the digits</p>}
+                  {t === "PAN" && <p className="mt-1 text-[11px] text-slate-500">PAN number: {form.salary.pan || "enter it under Salary above"}</p>}
+                </div>
+              ))}
             </div>
           </div>
 

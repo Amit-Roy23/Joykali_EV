@@ -206,7 +206,7 @@ async function main() {
     state: "West Bengal",
     pincode: "700124",
     stateCode: "19",
-    gstin: "19AAACJ1234F1Z5",
+    gstin: "19AAACJ1234F1ZY",
     pan: "AAACJ1234F",
     phone: "+91 98765 43210",
     email: "contact@joykaliev.in",
@@ -284,12 +284,12 @@ async function main() {
   // ---------------------------------------------------------------- dealers
   console.log("• Dealer network");
   const dealerSpecs = [
-    { name: "Siliguri EV Point", owner: "Biswajit Saha", city: "Siliguri", address: "Sevoke Road, Ward 9", asm: asmNorth, gst: "19ABCPS1234K1Z1" },
-    { name: "Jalpaiguri Green Motors", owner: "Gopal Roy", city: "Jalpaiguri", address: "Club Road, Near Kadamtala", asm: asmNorth, gst: "19ADFPR5678L1Z2" },
-    { name: "Howrah E-Mobility Hub", owner: "Sk. Imran Hossain", city: "Howrah", address: "G.T. Road, Shibpur", asm: asmKolkata, gst: "19AHKPH9012M1Z3" },
-    { name: "Barasat Electric Wheels", owner: "Rupa Dutta", city: "Barasat", address: "Jessore Road, Champadali More", asm: asmKolkata, gst: "19AJBPD3456N1Z4" },
-    { name: "Durgapur Volt Motors", owner: "Kaushik Majumder", city: "Durgapur", address: "City Centre, Bidhan Nagar", asm: asmSouth, gst: "19AKMPM7890P1Z5" },
-    { name: "Kharagpur Smart EV", owner: "Laxmi Mahato", city: "Kharagpur", address: "Inda Market, NH-6", asm: asmSouth, gst: "19ALQPM2345Q1Z6" },
+    { name: "Siliguri EV Point", owner: "Biswajit Saha", city: "Siliguri", address: "Sevoke Road, Ward 9", asm: asmNorth, gst: "19ABCPS1234K1ZJ" },
+    { name: "Jalpaiguri Green Motors", owner: "Gopal Roy", city: "Jalpaiguri", address: "Club Road, Near Kadamtala", asm: asmNorth, gst: "19ADFPR5678L1ZN" },
+    { name: "Howrah E-Mobility Hub", owner: "Sk. Imran Hossain", city: "Howrah", address: "G.T. Road, Shibpur", asm: asmKolkata, gst: "19AHKPH9012M1ZY" },
+    { name: "Barasat Electric Wheels", owner: "Rupa Dutta", city: "Barasat", address: "Jessore Road, Champadali More", asm: asmKolkata, gst: "19AJBPD3456N1Z0" },
+    { name: "Durgapur Volt Motors", owner: "Kaushik Majumder", city: "Durgapur", address: "City Centre, Bidhan Nagar", asm: asmSouth, gst: "19AKMPM7890P1ZW" },
+    { name: "Kharagpur Smart EV", owner: "Laxmi Mahato", city: "Kharagpur", address: "Inda Market, NH-6", asm: asmSouth, gst: "19ALQPM2345Q1Z8" },
   ];
   const dealers: any[] = [];
   for (const [i, d] of dealerSpecs.entries()) {
@@ -355,7 +355,7 @@ async function main() {
   console.log("• Suppliers & vehicle catalogue");
   const supplierMain = await Supplier.create({
     name: "Volta Drive Manufacturing Pvt. Ltd.",
-    gstin: "19AABCV4321R1Z9",
+    gstin: "19AABCV4321R1ZU",
     contactPerson: "Sanjay Agarwal",
     phone: "9831098310",
     email: "orders@voltadrive.in",
@@ -365,7 +365,7 @@ async function main() {
   });
   const supplierCargo = await Supplier.create({
     name: "Eastern Cargo EV Works",
-    gstin: "19AAECE8765S1Z2",
+    gstin: "19AAECE8765S1ZI",
     contactPerson: "Nirmal Jha",
     phone: "9433094330",
     email: "sales@easterncargoev.in",
@@ -673,9 +673,9 @@ async function main() {
 
   // Distributors (one inter-state → IGST on its invoices).
   const distSpecs = [
-    { name: "Bardhaman Auto Distributors", owner: "Sujit Kumar Ghosh", city: "Bardhaman", pincode: "713101", gstin: "19AAGFB4521M1Z8", state: "West Bengal", limit: 6000000, login: "dist1@joykaliev.in", asm: asmSouth },
-    { name: "Malda EV Traders", owner: "Anowar Hossain", city: "Malda", pincode: "732101", gstin: "19ABCFM7788N1Z2", state: "West Bengal", limit: 2500000, login: null, asm: asmNorth },
-    { name: "Bihar Green Wheels", owner: "Rakesh Kumar Singh", city: "Patna", pincode: "800001", gstin: "10AAJFB3344P1Z6", state: "Bihar", limit: 4000000, login: "dist3@joykaliev.in", asm: asmNorth },
+    { name: "Bardhaman Auto Distributors", owner: "Sujit Kumar Ghosh", city: "Bardhaman", pincode: "713101", gstin: "19AAGFB4521M1ZB", state: "West Bengal", limit: 6000000, login: "dist1@joykaliev.in", asm: asmSouth },
+    { name: "Malda EV Traders", owner: "Anowar Hossain", city: "Malda", pincode: "732101", gstin: "19ABCFM7788N1Z9", state: "West Bengal", limit: 2500000, login: null, asm: asmNorth },
+    { name: "Bihar Green Wheels", owner: "Rakesh Kumar Singh", city: "Patna", pincode: "800001", gstin: "10AAJFB3344P1ZH", state: "Bihar", limit: 4000000, login: "dist3@joykaliev.in", asm: asmNorth },
   ];
   const distributors: any[] = [];
   const distUsers: Record<string, any> = {};
@@ -733,7 +733,7 @@ async function main() {
   for (const f of fleetSpecs) {
     fleet[f.reg] = await FleetVehicle.create({
       registrationNo: f.reg, vehicleType: f.type, makeModel: f.mm, fuel: f.fuel, capacityUnits: f.cap, ownership: f.own,
-      transporterName: f.own === "HIRED" ? "Sealdah Roadlines" : undefined, transporterGstin: f.own === "HIRED" ? "19AAKFS1122Q1Z4" : undefined,
+      transporterName: f.own === "HIRED" ? "Sealdah Roadlines" : undefined, transporterGstin: f.own === "HIRED" ? "19AAKFS1122Q1ZR" : undefined,
       documents: docs(f.fuel, f.over as any), status: "ACTIVE",
     });
   }
@@ -910,7 +910,7 @@ async function main() {
   const sdRes = await createPartner(
     {
       tier: "SUPER_DISTRIBUTOR", name: "Rarh Bengal EV Super Distributors", ownerName: "Debashis Mondal", phone: "9734512890",
-      email: "sd1@joykaliev.in", address: "12, Lalbandh Road", city: "Suri", pincode: "731101", gstin: "19AAKFR6612L1Z3",
+      email: "sd1@joykaliev.in", address: "12, Lalbandh Road", city: "Suri", pincode: "731101", gstin: "19AAKFR6612L1ZP",
       territories: [String(dBIR._id)], creditDays: 45, creditLimitRupees: 4000000, assignedASM: String(asmSouth._id),
       login: { password: DEMO_PASSWORD },
     },
@@ -925,7 +925,7 @@ async function main() {
   const bolRes = await createPartner(
     {
       tier: "DISTRIBUTOR", name: "Bolpur EV Hub", ownerName: "Suman Ghosh", phone: "9732201456", email: "bolpur.evhub@gmail.com",
-      address: "Station Road", city: "Bolpur", pincode: "731204", gstin: "19ABJFB2201K1Z9", territories: [String(aBOL._id)], creditDays: 30, creditLimitRupees: 1500000,
+      address: "Station Road", city: "Bolpur", pincode: "731204", gstin: "19ABJFB2201K1ZL", territories: [String(aBOL._id)], creditDays: 30, creditLimitRupees: 1500000,
     },
     sdUser
   );
@@ -954,7 +954,7 @@ async function main() {
   const memRes = await createPartner(
     {
       tier: "DEALER", name: "Memari Motors", ownerName: "Prosenjit Saha", phone: "9800456123", email: "dealer1@joykaliev.in",
-      address: "G.T. Road, near Memari Station", city: "Memari", pincode: "713146", gstin: "19ABMFM4410C1Z5",
+      address: "G.T. Road, near Memari Station", city: "Memari", pincode: "713146", gstin: "19ABMFM4410C1ZH",
       territories: [String(aMEM._id)], creditDays: 21, creditLimitRupees: 1500000, login: { password: DEMO_PASSWORD },
     },
     bardhamanUser
@@ -965,7 +965,7 @@ async function main() {
   const kalRes = await createPartner(
     {
       tier: "SUB_DEALER", name: "Kalna E-Ride Point", ownerName: "Rina Pal", phone: "9851230987", email: "subdealer1@joykaliev.in",
-      address: "Kalna Gate", city: "Kalna", pincode: "713409", gstin: "19ACKPP9087D1Z1", territories: [String(aKLN._id)],
+      address: "Kalna Gate", city: "Kalna", pincode: "713409", gstin: "19ACKPP9087D1Z0", territories: [String(aKLN._id)],
       creditDays: 15, creditLimitRupees: 300000, login: { password: DEMO_PASSWORD },
     },
     memariUser
@@ -976,7 +976,7 @@ async function main() {
   const gusRes = await createPartner(
     {
       tier: "DEALER", name: "Guskara Auto Point", ownerName: "Sk. Rafiqul Islam", phone: "9775312045", email: "guskara.autopoint@gmail.com",
-      address: "Guskara Bazar", city: "Guskara", pincode: "713128", gstin: "19ADGPI5521E1Z7", territories: [String(aGUS._id)], creditDays: 21, creditLimitRupees: 600000,
+      address: "Guskara Bazar", city: "Guskara", pincode: "713128", gstin: "19ADGPI5521E1ZS", territories: [String(aGUS._id)], creditDays: 21, creditLimitRupees: 600000,
     },
     bardhamanUser
   );
@@ -1451,7 +1451,7 @@ async function main() {
 
   // Counter bills.
   await createPartsSale(bhPayload, { saleDate: ymd(current.year, current.month, Math.max(1, todayIst - 5)), customer: { name: "Rakesh Mondal", phone: "9831200456", address: "Madhyamgram" }, warehouseId: String(mainWh._id), lines: [{ itemId: String(brake._id), qty: 2 }, { itemId: String(mirror._id), qty: 1 }], paymentMode: "CASH" });
-  await createPartsSale(bhPayload, { saleDate: ymd(current.year, current.month, Math.max(1, todayIst - 3)), customer: { name: "Sarkar Motors", phone: "9830077120", address: "Barasat, North 24 Pgs", gstin: "19ABCPS1234K1Z9" }, warehouseId: String(mainWh._id), lines: [{ itemId: String(tyre._id), qty: 4, rateRupees: 1500 }, { itemId: String(helmet._id), qty: 6, discountRupees: 300 }], paymentMode: "CREDIT", notes: "Monthly credit customer" });
+  await createPartsSale(bhPayload, { saleDate: ymd(current.year, current.month, Math.max(1, todayIst - 3)), customer: { name: "Sarkar Motors", phone: "9830077120", address: "Barasat, North 24 Pgs", gstin: "19ABCPS1234K1ZJ" }, warehouseId: String(mainWh._id), lines: [{ itemId: String(tyre._id), qty: 4, rateRupees: 1500 }, { itemId: String(helmet._id), qty: 6, discountRupees: 300 }], paymentMode: "CREDIT", notes: "Monthly credit customer" });
   await createPartsSale(storePayload, { saleDate: todayYmd, customer: { name: "Pinki Barman", phone: "9734011220", address: "Siliguri" }, warehouseId: String(siliguri._id), lines: [{ itemId: String(bat60._id), qty: 1, serials: [serials("EXN60S", 2)[0]] }], paymentMode: "UPI", reference: `UPI${between(100000000, 999999999)}`, notes: "Spare battery" });
 
   // Vehicle sales: one with accessories on the same invoice, one sold without its battery.

@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, { params }: P) {
   }
 }
 
-/** multipart: docType, number?, validTill? (YYYY-MM-DD), file? (PDF/JPG/PNG ≤ 2 MB) */
+/** multipart: docType, number?, validTill? (YYYY-MM-DD), file? (PDF/JPG/PNG/WebP ≤ 4 MB) */
 export async function POST(req: NextRequest, { params }: P) {
   try {
     await connectToDatabase();
@@ -38,6 +38,7 @@ export async function POST(req: NextRequest, { params }: P) {
     const doc = await uploadPartyDocument(auth.user, partyType as any, id, {
       docType: String(form.get("docType") || ""),
       number: String(form.get("number") || ""),
+      title: String(form.get("title") || ""),
       validTill: validTill ? `${validTill}T23:59:59+05:30` : undefined,
       file,
     });

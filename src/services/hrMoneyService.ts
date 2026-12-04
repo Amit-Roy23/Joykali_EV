@@ -209,34 +209,6 @@ async function canManageEmployeeHr(user: JWTPayload, employeeId: any) {
   return null;
 }
 
-export async function uploadEmployeeDoc(user: JWTPayload, employeeId: string, input: { docType: string; number?: string; file?: { name: string; type: string; data: Buffer } | null }) {
-  const who = await canManageEmployeeHr(user, employeeId);
-  if (!who) throw new HrError("Not allowed", 403);
-  if (!(EMPLOYEE_DOC_TYPES as readonly string[]).includes(input.docType)) throw new HrError("Choose a document type");
-  if (!input.file && !input.number?.trim()) throw new HrError("Attach the file or enter the number");
-  let file = null;
-  if (input.file) {
-    if (input.file.data.length > 2 * 1024 * 1024) throw new HrError("File larger than 2 MB");
-    if (!/^(application\/pdf|image\/(png|jpe?g|webp))$/.test(input.file.type)) throw new HrError("Upload a PDF, JPG or PNG");
-    file = (await StoredFile.create({ name: input.file.name, contentType: input.file.type, size: input.file.data.length, data: input.file.data, uploadedBy: oid(user.userId) }))._id;
-  }
-  const d = await EmployeeDocument.create({ employee: oid(employeeId), docType: input.docType as any, number: input.number?.trim(), file, fileName: input.file?.name, uploadedBy: oid(user.userId) });
-  if (input.docType === "PHOTO" && file) await User.updateOne({ _id: oid(employeeId) }, { $set: { "profile.photo": file } });
-  return d;
-}
-
-export async function verifyEmployeeDoc(user: JWTPayload, docId: string) {
-  if (!(await hasPermission(user.role, "hr.manage"))) throw new HrError("Only HR verifies documents", 403);
-  const d = await EmployeeDocument.findById(docId);
-  if (!d) throw new HrError("Document not found", 404);
-  if (same(d.uploadedBy, user.userId)) throw new HrError("Someone other than the uploader must verify", 403);
-  if (same(d.employee, user.userId)) throw new HrError("You cannot verify your own documents", 403);
-  d.verified = true;
-  d.verifiedByName = user.name;
-  await d.save();
-  return d;
-}
-
 const SELF_FIELDS = ["address", "emergencyName", "emergencyPhone", "emergencyRelation", "bloodGroup"];
 const HR_FIELDS = [...SELF_FIELDS, "dob", "gender"];
 export async function updateProfile(user: JWTPayload, employeeId: string, input: Record<string, any>) {
