@@ -12,6 +12,9 @@ Browser ──► Vercel (Next.js pages + /api functions, region: Mumbai bom1) �
 ## 1. MongoDB Atlas (≈10 minutes)
 
 1. Create a cluster at https://cloud.mongodb.com. The free **M0** tier is fine for a demo.
+   **Pick AWS / Mumbai (ap-south-1)** — the same region as the Vercel functions (`bom1`). Every screen
+   makes several database round trips, so a cluster in another region (e.g. the default US one) makes
+   the whole app slow. After deploying, `/api/health` shows `database_roundtrip_ms` (should be < 10).
    Choose **AWS / Mumbai (ap-south-1)** so it sits next to the Vercel functions (`bom1`).
 2. **Database Access** → *Add New Database User* → username + password, role *Read and write to any database*.
    Avoid `@ : / ? # [ ] %` in the password, or URL-encode them (`@` → `%40`), otherwise the URI breaks.

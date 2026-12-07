@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document, Model } from "mongoose";
 import { ApprovalSignature, ApprovalSignatureSchema } from "@/lib/approval";
+import { forgetOnWrite } from "@/lib/memo";
 
 const ref = (m: string, extra: Record<string, any> = {}) => ({ type: Schema.Types.ObjectId, ref: m, ...extra });
 const model = <T>(name: string, schema: Schema<T>): Model<T> => (mongoose.models[name] as Model<T>) || mongoose.model<T>(name, schema);
@@ -26,9 +27,7 @@ export interface IMoneyAccount extends Document {
   coverUntil?: string | null;
   createdAt: Date;
 }
-export const MoneyAccount = model<IMoneyAccount>(
-  "MoneyAccount",
-  new Schema<IMoneyAccount>(
+const MoneyAccountSchema = new Schema<IMoneyAccount>(
     {
       name: { type: String, required: true, trim: true },
       kind: { type: String, enum: ["CASH", "BANK"], required: true },
@@ -46,8 +45,10 @@ export const MoneyAccount = model<IMoneyAccount>(
       coverUntil: { type: String, default: null },
     },
     { timestamps: true }
-  )
 );
+// who holds a cash box is cached for the permission check (lib/grants): drop it when a box changes
+forgetOnWrite(MoneyAccountSchema, "cash:");
+export const MoneyAccount = model<IMoneyAccount>("MoneyAccount", MoneyAccountSchema);
 
 export interface PaymentStamp {
   account: mongoose.Types.ObjectId;

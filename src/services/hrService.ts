@@ -179,67 +179,114 @@ export interface DayRow extends DayResult {
 }
 
 export async function monthAttendance(employeeId: any, period: string) {
+  const [one] = await monthAttendanceMany([employeeId], period);
+  if (!one) throw new HrError("Employee not found", 404);
+  return one;
+}
+
+/** Group lean docs by their `employee` id. */
+function byEmployee<T extends { employee?: any }>(docs: T[]) {
+  const m = new Map<string, T[]>();
+  for (const d of docs) {
+    const k = String(d.employee);
+    const list = m.get(k);
+    if (list) list.push(d);
+    else m.set(k, [d]);
+  }
+  return m;
+}
+
+/**
+ * Month view for many employees at once. Team screens (today, register, performance) used to load
+ * each person separately — about nine database round trips per employee. This loads everything for
+ * the whole list in one parallel batch, then works the days out in memory. Unknown ids are skipped.
+ */
+export async function monthAttendanceMany(employeeIds: any[], period: string) {
   const [y, m] = period.split("-").map(Number);
   const p = periodFor(y, m);
   const first = `${period}-01`;
   const last = `${period}-${String(p.daysInMonth).padStart(2, "0")}`;
-  const [emp, cfg, defShift, holidays, roster, punches, leaves, days] = await Promise.all([
-    User.findById(employeeId).select("name employeeCode role joiningDate shift department exitDate attendanceMode").lean(),
+  const ids = employeeIds.map((e) => oid(e));
+  if (!ids.length) return [];
+  const inMonth = { $gte: first, $lte: last };
+  const [emps, cfg, defShift, holidays, roster, punches, leaves, days] = await Promise.all([
+    User.find({ _id: { $in: ids } }).select("name employeeCode role joiningDate shift department exitDate attendanceMode").lean(),
     hrSettings(),
     Shift.findOne({ isDefault: true }).lean(),
-    Holiday.find({ date: { $gte: first, $lte: last } }).lean(),
-    RosterEntry.find({ employee: oid(employeeId), date: { $gte: first, $lte: last } }).populate("shift").lean(),
-    AttendancePunch.find({ employee: oid(employeeId), date: { $gte: first, $lte: last } }).sort({ at: 1 }).lean(),
-    LeaveRequest.find({ employee: oid(employeeId), status: "APPROVED", from: { $lte: last }, to: { $gte: first } }).lean(),
-    AttendanceDay.find({ employee: oid(employeeId), date: { $gte: first, $lte: last } }).lean(),
+    Holiday.find({ date: inMonth }).lean(),
+    RosterEntry.find({ employee: { $in: ids }, date: inMonth }).populate("shift").lean(),
+    AttendancePunch.find({ employee: { $in: ids }, date: inMonth }).sort({ at: 1 }).lean(),
+    LeaveRequest.find({ employee: { $in: ids }, status: "APPROVED", from: { $lte: last }, to: { $gte: first } }).lean(),
+    AttendanceDay.find({ employee: { $in: ids }, date: inMonth }).lean(),
   ]);
-  if (!emp) throw new HrError("Employee not found", 404);
-  const userShift = (emp as any).shift ? await Shift.findById((emp as any).shift).lean() : null;
+  const shiftIds = [...new Set((emps as any[]).map((e) => e.shift).filter(Boolean).map(String))];
+  const shifts = shiftIds.length ? await Shift.find({ _id: { $in: shiftIds } }).lean() : [];
+  const shiftById = new Map((shifts as any[]).map((s) => [String(s._id), s]));
+  const rosterBy = byEmployee(roster as any[]);
+  const punchBy = byEmployee(punches as any[]);
+  const leaveBy = byEmployee(leaves as any[]);
+  const dayBy = byEmployee(days as any[]);
+  const holidayOn = new Map((holidays as any[]).map((h) => [h.date, h]));
   const today = todayIst();
-  const joined = (emp as any).joiningDate ? istDate((emp as any).joiningDate) : null;
-  const exit = (emp as any).exitDate ? istDate((emp as any).exitDate) : null;
+  const dates = datesBetween(first, last);
+  const empById = new Map((emps as any[]).map((e) => [String(e._id), e]));
 
-  const rows: DayRow[] = datesBetween(first, last).map((date) => {
-    const r: any = roster.find((x: any) => x.date === date);
-    const sh = r?.shift || userShift || defShift;
-    const dayPunches = punches.filter((x: any) => x.date === date);
-    const ins = dayPunches.filter((x: any) => x.type === "IN");
-    const firstIn = ins.length ? ins[0].at : null;
-    const outs = dayPunches.filter((x: any) => x.type === "OUT" && (!firstIn || +x.at > +firstIn));
-    const lastOut = outs.length ? outs[outs.length - 1].at : null;
-    const lv: any = leaves.find((l: any) => l.from <= date && l.to >= date);
-    const hol: any = holidays.find((h: any) => h.date === date);
-    const res = evaluateDay({
-      date,
-      shift: shiftRule(sh),
-      offOverride: r ? r.off : null,
-      holiday: hol?.name || null,
-      leave: lv ? { code: lv.leaveCode, paid: lv.paid, half: lv.half } : null,
-      firstIn,
-      lastOut,
-      today,
-      joined,
-      trackingFrom: cfg.trackingFrom || null,
+  const out = [];
+  for (const id of ids) {
+    const emp: any = empById.get(String(id));
+    if (!emp) continue;
+    const key = String(id);
+    const userShift = emp.shift ? shiftById.get(String(emp.shift)) || null : null;
+    const joined = emp.joiningDate ? istDate(emp.joiningDate) : null;
+    const exit = emp.exitDate ? istDate(emp.exitDate) : null;
+    const myRoster = rosterBy.get(key) || [];
+    const myPunches = punchBy.get(key) || [];
+    const myLeaves = leaveBy.get(key) || [];
+    const myDays = dayBy.get(key) || [];
+
+    const rows: DayRow[] = dates.map((date) => {
+      const r: any = myRoster.find((x: any) => x.date === date);
+      const sh = r?.shift || userShift || defShift;
+      const dayPunches = myPunches.filter((x: any) => x.date === date);
+      const ins = dayPunches.filter((x: any) => x.type === "IN");
+      const firstIn = ins.length ? ins[0].at : null;
+      const outs = dayPunches.filter((x: any) => x.type === "OUT" && (!firstIn || +x.at > +firstIn));
+      const lastOut = outs.length ? outs[outs.length - 1].at : null;
+      const lv: any = myLeaves.find((l: any) => l.from <= date && l.to >= date);
+      const hol: any = holidayOn.get(date);
+      const res = evaluateDay({
+        date,
+        shift: shiftRule(sh),
+        offOverride: r ? r.off : null,
+        holiday: hol?.name || null,
+        leave: lv ? { code: lv.leaveCode, paid: lv.paid, half: lv.half } : null,
+        firstIn,
+        lastOut,
+        today,
+        joined,
+        trackingFrom: cfg.trackingFrom || null,
+      });
+      const status = exit && date > exit ? "NOT_JOINED" : res.status;
+      const d: any = myDays.find((x: any) => x.date === date);
+      return {
+        ...res,
+        status,
+        holiday: hol?.name || null,
+        duty: r?.duty || null,
+        location: r?.location || null,
+        leaveCode: lv?.leaveCode || null,
+        otApprovedMin: Math.min(d?.otApprovedMin || 0, res.otMin),
+        shiftCode: sh?.code || "GEN",
+        punches: dayPunches.map((x: any) => ({ at: x.at, type: x.type, source: x.source, hasPhoto: !!x.photo, lat: x.location?.lat, lng: x.location?.lng, place: x.place || null, distanceM: x.distanceM ?? null, note: x.note || "" })),
+      } as DayRow;
     });
-    const status = exit && date > exit ? "NOT_JOINED" : res.status;
-    const d: any = days.find((x: any) => x.date === date);
-    return {
-      ...res,
-      status,
-      holiday: hol?.name || null,
-      duty: r?.duty || null,
-      location: r?.location || null,
-      leaveCode: lv?.leaveCode || null,
-      otApprovedMin: Math.min(d?.otApprovedMin || 0, res.otMin),
-      shiftCode: sh?.code || "GEN",
-      punches: dayPunches.map((x: any) => ({ at: x.at, type: x.type, source: x.source, hasPhoto: !!x.photo, lat: x.location?.lat, lng: x.location?.lng, place: x.place || null, distanceM: x.distanceM ?? null, note: x.note || "" })),
-    } as DayRow;
-  });
-  const summary = summarizeMonth(rows, cfg.latesPerHalfDay);
-  const otApprovedMinutes = rows.reduce((s, r) => s + r.otApprovedMin, 0);
-  const exempt = attendanceExempt(emp as any);
-  // exempt people: no attendance is taken, so nothing counts as absent / late / loss of pay
-  return { employee: emp, period, days: rows, summary: { ...summary, otApprovedMinutes }, tracking: !exempt && !!cfg.trackingFrom && cfg.trackingFrom <= last, exempt };
+    const summary = summarizeMonth(rows, cfg.latesPerHalfDay);
+    const otApprovedMinutes = rows.reduce((s, r) => s + r.otApprovedMin, 0);
+    const exempt = attendanceExempt(emp);
+    // exempt people: no attendance is taken, so nothing counts as absent / late / loss of pay
+    out.push({ employee: emp, period, days: rows, summary: { ...summary, otApprovedMinutes }, tracking: !exempt && !!cfg.trackingFrom && cfg.trackingFrom <= last, exempt });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -637,12 +684,8 @@ export async function teamToday(user: JWTPayload, date = todayIst()) {
     .sort({ name: 1 })
     .lean();
   const period = date.slice(0, 7);
-  const rows = [];
-  for (const e of emps as any[]) {
-    const m = await monthAttendance(e._id, period);
-    const d = m.days.find((x) => x.date === date)!;
-    rows.push({ employee: e, day: d, month: m.summary });
-  }
+  const months = await monthAttendanceMany(emps.map((e: any) => e._id), period);
+  const rows = months.map((m, i) => ({ employee: (emps as any[])[i], day: m.days.find((x) => x.date === date)!, month: m.summary }));
   return { date, rows };
 }
 
@@ -686,9 +729,10 @@ export async function performanceBoard(user: JWTPayload, period: string) {
     ]),
     IncentiveLedger.find({ period, employee: { $in: emps.map((e: any) => e._id) } }).select("employee totalEarned").lean(),
   ]);
+  const atts = new Map((await monthAttendanceMany(emps.map((e: any) => e._id), period)).map((a) => [String((a.employee as any)._id), a]));
   const rows = [];
   for (const e of emps as any[]) {
-    const att = await monthAttendance(e._id, period);
+    const att = atts.get(String(e._id))!;
     const s: any = sales.find((x: any) => same(x._id, e._id));
     const t: any = targets.find((x: any) => same(x.employee, e._id));
     const sc = performanceScore({ units: s?.units || 0, target: t?.targetUnits || 0, attendancePct: att.tracking ? att.summary.attendancePct : 100, lateCount: att.exempt ? 0 : att.summary.lateCount, workingDays: att.summary.workingDays });
@@ -717,9 +761,10 @@ export async function attendanceRegister(user: JWTPayload, period: string) {
     .populate("department", "name")
     .sort({ employeeCode: 1 })
     .lean();
+  const months = new Map((await monthAttendanceMany(emps.map((e: any) => e._id), period)).map((a) => [String((a.employee as any)._id), a]));
   const out = [];
   for (const e of emps as any[]) {
-    const m = await monthAttendance(e._id, period);
+    const m = months.get(String(e._id))!;
     if (m.days.every((d) => d.status === "NOT_JOINED") && e.status !== "ACTIVE") continue;
     out.push({ employee: e, days: m.days, summary: m.summary });
   }

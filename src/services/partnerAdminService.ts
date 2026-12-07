@@ -302,11 +302,15 @@ export async function targetBoard(user: JWTPayload, period: string) {
     throw new NetworkError("Not allowed", 403);
   }
   const targets = await PartnerTarget.find(filter).lean();
+  // each partner is worked out at the same time (not one after another)
+  const loaded = await Promise.all(
+    (targets as any[]).map(async (t) => {
+      const party = await getParty(t.partyType, t.party);
+      return party ? { t, party, a: await achievement(t.partyType, party, period) } : null;
+    }),
+  );
   const rows = [];
-  for (const t of targets as any[]) {
-    const party = await getParty(t.partyType, t.party);
-    if (!party) continue;
-    const a = await achievement(t.partyType, party, period);
+  for (const { t, party, a } of loaded.filter((x): x is NonNullable<typeof x> => !!x)) {
     rows.push({
       _id: t._id,
       partyType: t.partyType,

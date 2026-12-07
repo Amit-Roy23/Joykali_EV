@@ -154,14 +154,21 @@ export interface HrPayrollInputs {
   attendance?: any;
 }
 
-export async function hrPayrollInputs(employee: any, period: string, salary: { basic: number; otherAllowances: number }, role: string): Promise<HrPayrollInputs> {
-  const cfg = await hrSettings();
-  const att = await monthAttendance(employee._id || employee, period);
+export async function hrPayrollInputs(
+  employee: any,
+  period: string,
+  salary: { basic: number; otherAllowances: number },
+  role: string,
+  // payroll passes these in, loaded once for every employee
+  pre?: { att?: Awaited<ReturnType<typeof monthAttendance>>; cfg?: Awaited<ReturnType<typeof hrSettings>>; claims?: any[]; loans?: any[] },
+): Promise<HrPayrollInputs> {
+  const cfg = pre?.cfg || (await hrSettings());
+  const att = pre?.att || (await monthAttendance(employee._id || employee, period));
   const otMinutes = cfg.otEligibleRoles.includes(role) ? att.summary.otApprovedMinutes : 0;
-  const [claims, loans] = await Promise.all([
-    ExpenseClaim.find({ employee: oid(employee._id || employee), $or: [{ status: "APPROVED" }, { status: "PAID", paidInPeriod: period }] }).lean(),
-    AdvanceLoan.find({ employee: oid(employee._id || employee), status: { $in: ["ACTIVE", "CLOSED"] }, startPeriod: { $lte: period } }).lean(),
-  ]);
+  const [claims, loans] =
+    pre?.claims && pre?.loans
+      ? [pre.claims, pre.loans]
+      : await Promise.all([hrClaimsFor([employee._id || employee], period), hrLoansFor([employee._id || employee], period)]);
   const loanRows = loans
     .map((l: any) => {
       const already = (l.recoveries || []).find((r: any) => r.period === period);
@@ -178,6 +185,15 @@ export async function hrPayrollInputs(employee: any, period: string, salary: { b
     loans: loanRows,
     attendance: att.tracking ? att.summary : null,
   };
+}
+
+/** Approved claims (and those paid this month) of these employees, for the payroll. */
+export function hrClaimsFor(employeeIds: any[], period: string) {
+  return ExpenseClaim.find({ employee: { $in: employeeIds.map(oid) }, $or: [{ status: "APPROVED" }, { status: "PAID", paidInPeriod: period }] }).lean();
+}
+/** Loans / advances of these employees that recover in or before this month. */
+export function hrLoansFor(employeeIds: any[], period: string) {
+  return AdvanceLoan.find({ employee: { $in: employeeIds.map(oid) }, status: { $in: ["ACTIVE", "CLOSED"] }, startPeriod: { $lte: period } }).lean();
 }
 
 /** When a payroll run is locked: book loan recoveries and mark reimbursed claims paid. */

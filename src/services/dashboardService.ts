@@ -272,7 +272,16 @@ export async function getDashboardData(user: JWTPayload) {
   }
 
   // ------------------------------------------------- BH / MP / ADMIN overview
-  const [trend, recent, board, inStock, atDealers, dealersActive, employees, ledgerSum, mix, dealerPerf, models, draftSchemes, openRuns] =
+  const { Setting } = await import("@/models/Setting");
+  const { PaymentRequest } = await import("@/models/Accounts");
+  const isSigner = user.role === "BUSINESS_HEAD" || user.role === "MANAGING_PARTNER";
+  const isOwner = ["ADMIN", "MANAGING_PARTNER"].includes(user.role);
+  const seesRequests = ["ADMIN", "BUSINESS_HEAD", "MANAGING_PARTNER"].includes(user.role);
+  // Everything on this screen is read in one parallel batch: one network wait instead of about twenty.
+  const [
+    trend, recent, board, inStock, atDealers, dealersActive, employees, ledgerSum, mix, dealerPerf, models, draftSchemes, openRuns,
+    availability, lastMonth, monthMixRows, pendingMine, companySetting, nonAdminUsers, waiting, due, doWaiting, fleet, docAlerts,
+  ] =
     await Promise.all([
       monthlyTrend({}, periods),
       recentSales({}, 6),
@@ -302,52 +311,58 @@ export async function getDashboardData(user: JWTPayload) {
       VehicleModel.find({ isActive: true }).select("name category").lean(),
       IncentiveScheme.countDocuments({ status: "DRAFT" }),
       PayrollRun.find({ status: { $in: ["DRAFT", "UNDER_REVIEW", "APPROVED"] } }).select("runCode status month year").lean(),
+      Vehicle.aggregate([
+        { $match: { status: { $in: ["IN_STOCK", "ALLOCATED_TO_DEALER"] } } },
+        { $group: { _id: "$model", n: { $sum: 1 } } },
+      ]),
+      mtdCompare({}, cur, prev),
+      Sale.aggregate([
+        { $match: { saleDate: inMonth(cur) } },
+        {
+          $group: {
+            _id: null,
+            financed: { $sum: { $cond: [{ $and: [{ $eq: ["$paymentMode", "FINANCE"] }, { $eq: ["$status", "DELIVERED"] }] }, 1, 0] } },
+            cancelled: { $sum: { $cond: [{ $eq: ["$status", "CANCELLED"] }, 1, 0] } },
+          },
+        },
+      ]),
+      isSigner ? listPending(user) : Promise.resolve([] as Awaited<ReturnType<typeof listPending>>),
+      isOwner ? Setting.findOne().select("gstin pan address pincode phone").lean() : Promise.resolve(null),
+      isOwner ? User.countDocuments({ role: { $ne: "ADMIN" } }) : Promise.resolve(1),
+      seesRequests
+        ? PaymentRequest.find({ status: "PENDING", requestedBy: { $ne: new mongoose.Types.ObjectId(user.userId) } }).select("amount").lean()
+        : Promise.resolve([] as any[]),
+      user.role === "ACCOUNTANT" ? import("./accountsService").then((m) => m.pendingPayouts()) : Promise.resolve([] as any[]),
+      DeliveryOrder.aggregate([{ $match: { status: { $in: ["SUBMITTED", "LOADED"] } } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
+      FleetVehicle.find({ status: "ACTIVE" }).lean(),
+      canViewCompanyDocs(user).then((ok) => (ok ? companyDocAlerts() : null)),
     ]);
-
-  const availability = await Vehicle.aggregate([
-    { $match: { status: { $in: ["IN_STOCK", "ALLOCATED_TO_DEALER"] } } },
-    { $group: { _id: "$model", n: { $sum: 1 } } },
-  ]);
   const lowStock = models
     .map((m: any) => ({ name: m.name, category: m.category, available: availability.find((a: any) => String(a._id) === String(m._id))?.n || 0 }))
     .filter((m) => m.available < 5)
     .sort((a, b) => a.available - b.available);
 
   const thisMonth = trend[trend.length - 1];
-  const lastMonth = await mtdCompare({}, cur, prev);
-  const [monthMix] = await Sale.aggregate([
-    { $match: { saleDate: inMonth(cur) } },
-    {
-      $group: {
-        _id: null,
-        financed: { $sum: { $cond: [{ $and: [{ $eq: ["$paymentMode", "FINANCE"] }, { $eq: ["$status", "DELIVERED"] }] }, 1, 0] } },
-        cancelled: { $sum: { $cond: [{ $eq: ["$status", "CANCELLED"] }, 1, 0] } },
-      },
-    },
-  ]);
+  const [monthMix] = monthMixRows;
   const yearUnits = trend.reduce((s, t) => s + t.units, 0);
 
   const actions: Array<{ kind: string; label: string; href: string; tone: string }> = [];
   // Signatures this person owes (Business Head / Managing Partner).
-  if (user.role === "BUSINESS_HEAD" || user.role === "MANAGING_PARTNER") {
-    const mine = (await listPending(user)).filter((i) => i.canSign);
+  if (isSigner) {
+    const mine = pendingMine.filter((i) => i.canSign);
     if (mine.length) {
       actions.push({ kind: "approval", label: `${mine.length} approval${mine.length > 1 ? "s" : ""} waiting for your signature`, href: "/approvals", tone: "amber" });
     }
   }
   // Fresh system: company details printed on every invoice must be filled in, and staff added.
-  if (["ADMIN", "MANAGING_PARTNER"].includes(user.role)) {
-    const { Setting } = await import("@/models/Setting");
-    const st: any = await Setting.findOne().select("gstin pan address pincode phone").lean();
+  if (isOwner) {
+    const st: any = companySetting;
     const missing = [!st?.address && "address", !st?.pincode && "PIN code", !st?.gstin && "GSTIN", !st?.pan && "PAN", !st?.phone && "phone"].filter(Boolean);
     if (missing.length) actions.unshift({ kind: "settings", label: `Company details missing (${missing.join(", ")}) — they are printed on every invoice. Fill them in Settings.`, href: "/settings", tone: "rose" });
-    const { User } = await import("@/models/User");
-    if ((await User.countDocuments({ role: { $ne: "ADMIN" } })) === 0) actions.push({ kind: "people", label: "No users yet — add your staff under Employees (each with a login password).", href: "/employees", tone: "brand" });
+    if (nonAdminUsers === 0) actions.push({ kind: "people", label: "No users yet — add your staff under Employees (each with a login password).", href: "/employees", tone: "brand" });
   }
   // Payment / transfer requests waiting for the Admin, Business Head or Managing Partner.
-  if (["ADMIN", "BUSINESS_HEAD", "MANAGING_PARTNER"].includes(user.role)) {
-    const { PaymentRequest } = await import("@/models/Accounts");
-    const waiting = await PaymentRequest.find({ status: "PENDING", requestedBy: { $ne: new mongoose.Types.ObjectId(user.userId) } }).select("amount").lean();
+  if (seesRequests) {
     if (waiting.length) {
       const amt = waiting.reduce((s: number, r: any) => s + r.amount, 0);
       actions.unshift({ kind: "payment", label: `${waiting.length} payment request${waiting.length > 1 ? "s" : ""} waiting for your approval (₹${Math.round(amt / 100).toLocaleString("en-IN")})`, href: "/accounts/requests", tone: "amber" });
@@ -355,8 +370,6 @@ export async function getDashboardData(user: JWTPayload) {
   }
   // Approved money waiting for Accounts to pay (expenses, salaries, advances, F&F, supplier bills).
   if (user.role === "ACCOUNTANT") {
-    const { pendingPayouts } = await import("./accountsService");
-    const due = await pendingPayouts();
     const approvedSpend = due.filter((d) => d.kind !== "purchase");
     if (approvedSpend.length) {
       const amt = approvedSpend.reduce((s, d) => s + d.amount, 0);
@@ -365,10 +378,6 @@ export async function getDashboardData(user: JWTPayload) {
     const bills = due.filter((d) => d.kind === "purchase");
     if (bills.length) actions.push({ kind: "payment", label: `${bills.length} supplier invoice${bills.length > 1 ? "s" : ""} unpaid`, href: "/accounts", tone: "brand" });
   }
-  const [doWaiting, fleet] = await Promise.all([
-    DeliveryOrder.aggregate([{ $match: { status: { $in: ["SUBMITTED", "LOADED"] } } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
-    FleetVehicle.find({ status: "ACTIVE" }).lean(),
-  ]);
   const toLoad = doWaiting.find((x: any) => x._id === "SUBMITTED")?.n || 0;
   const toDispatch = doWaiting.find((x: any) => x._id === "LOADED")?.n || 0;
   if (toLoad) actions.push({ kind: "dispatch", label: `${toLoad} delivery order${toLoad > 1 ? "s" : ""} waiting to be loaded`, href: "/dispatch", tone: "brand" });
@@ -379,8 +388,8 @@ export async function getDashboardData(user: JWTPayload) {
   if (locked.length) actions.push({ kind: "fleet", label: `${locked.length} truck${locked.length > 1 ? "s" : ""} locked: ${locked.map((x) => x.f.registrationNo).join(", ")}`, href: "/fleet", tone: "rose" });
   if (expiring.length) actions.push({ kind: "fleet", label: `Papers expiring soon on ${expiring.map((x) => x.f.registrationNo).join(", ")}`, href: "/fleet", tone: "amber" });
   // Company papers expired / expiring in 30 days (trade licence, insurance …).
-  if (await canViewCompanyDocs(user)) {
-    const due = await companyDocAlerts();
+  if (docAlerts) {
+    const due = docAlerts;
     const gone = due.filter((x) => x.state === "EXPIRED");
     const soon = due.filter((x) => x.state === "EXPIRING");
     if (gone.length) actions.push({ kind: "document", label: `Company paper expired: ${gone.map((x) => x.label).join(", ")}`, href: "/settings/documents", tone: "rose" });

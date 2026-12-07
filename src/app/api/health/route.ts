@@ -42,6 +42,23 @@ export async function GET() {
       // Transactions (sales, purchases, payroll) need a replica set — Atlas always is one.
       checks.transactions_supported = !!hello.setName || hello.msg === "isdbgrid";
       if (!checks.transactions_supported) problems.push("MongoDB is not a replica set — transactions will not work (use MongoDB Atlas)");
+      // Speed: how long one database round trip takes from this server. Every screen needs a few,
+      // so a far-away database (e.g. Atlas in the US while Vercel runs in Mumbai) slows everything.
+      const pings: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t = performance.now();
+        await mongoose.connection.db!.admin().command({ ping: 1 });
+        pings.push(performance.now() - t);
+      }
+      pings.sort((a, b) => a - b);
+      checks.database_roundtrip_ms = Math.round(pings[2]);
+      checks.server_region = process.env.VERCEL_REGION || "local";
+      if (pings[2] > 40) {
+        warnings.push(
+          `The database is ${Math.round(pings[2])} ms away from the server (should be under 10 ms). Every screen waits for several round trips, ` +
+            "so the app feels slow. Put the Atlas cluster in the same region as Vercel (Mumbai: AWS ap-south-1 ↔ Vercel bom1), or move Vercel's region to match Atlas."
+        );
+      }
       checks.users = await User.countDocuments();
       if (checks.users === 0) problems.push("Database is empty — run `pnpm seed` (demo) or `pnpm setup:admin` (production) from your computer");
     } catch (e: any) {

@@ -366,8 +366,29 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
     return st.next !== null && st.next === user.role;
   };
   const items: PendingItem[] = [];
+  // Every inbox list is read at once (one network wait, not one per list).
+  const [orders, schemes, runs, credits, salaries, claims, advances, expenseClaims, exits, expenses, templates] = await Promise.all([
+    ChannelOrder.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean(),
+    IncentiveScheme.find({ status: "DRAFT" }).sort({ createdAt: 1 }).lean(),
+    PayrollRun.find({ status: { $in: ["DRAFT", "UNDER_REVIEW"] } }).sort({ createdAt: 1 }).lean(),
+    CreditLimitChange.find({ status: "PENDING" }).sort({ createdAt: 1 }).lean(),
+    SalaryStructure.find({ status: "PENDING_APPROVAL" }).populate("employee", "name employeeCode").sort({ createdAt: 1 }).lean(),
+    PartnerTarget.find({ "settlement.status": "PENDING_APPROVAL" }).sort({ updatedAt: 1 }).lean(),
+    AdvanceLoan.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean(),
+    ExpenseClaim.find({ status: "VERIFIED" }).sort({ createdAt: 1 }).lean(),
+    Resignation.find({ status: "SETTLEMENT_PENDING" }).sort({ updatedAt: 1 }).lean(),
+    Expense.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean(),
+    SalaryTemplate.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean(),
+  ]);
+  const claimParty = (claims as any[]).map((t) => t.party);
+  const [claimDealers, claimDistributors]: any[][] = claimParty.length
+    ? await Promise.all([
+        Dealer.find({ _id: { $in: claimParty } }).select("name dealerCode").lean(),
+        Distributor.find({ _id: { $in: claimParty } }).select("name distributorCode").lean(),
+      ])
+    : [[], []];
+  const partyOf = new Map<string, any>([...claimDealers, ...claimDistributors].map((x: any) => [String(x._id), x]));
 
-  const orders = await ChannelOrder.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean();
   for (const o of orders) {
     items.push({
       kind: "order",
@@ -383,7 +404,6 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: `/orders/${o._id}`,
     });
   }
-  const schemes = await IncentiveScheme.find({ status: "DRAFT" }).sort({ createdAt: 1 }).lean();
   for (const s of schemes) {
     items.push({
       kind: "scheme",
@@ -398,7 +418,6 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: `/schemes/${s._id}`,
     });
   }
-  const runs = await PayrollRun.find({ status: { $in: ["DRAFT", "UNDER_REVIEW"] } }).sort({ createdAt: 1 }).lean();
   for (const r of runs) {
     items.push({
       kind: "payroll",
@@ -414,7 +433,6 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: `/payroll/${r._id}`,
     });
   }
-  const credits = await CreditLimitChange.find({ status: "PENDING" }).sort({ createdAt: 1 }).lean();
   for (const c of credits) {
     items.push({
       kind: "credit",
@@ -430,10 +448,6 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: c.partyType === "DEALER" ? `/dealers/${c.party}` : `/distributors/${c.party}`,
     });
   }
-  const salaries = await SalaryStructure.find({ status: "PENDING_APPROVAL" })
-    .populate("employee", "name employeeCode")
-    .sort({ createdAt: 1 })
-    .lean();
   for (const s of salaries) {
     const emp: any = s.employee;
     items.push({
@@ -452,10 +466,8 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: `/employees/${emp?._id}`,
     });
   }
-  const claims = await PartnerTarget.find({ "settlement.status": "PENDING_APPROVAL" }).sort({ updatedAt: 1 }).lean();
   for (const t of claims as any[]) {
-    const Coll: any = t.partyType === "DEALER" ? Dealer : Distributor;
-    const p: any = await Coll.findById(t.party).select("name dealerCode distributorCode").lean();
+    const p: any = partyOf.get(String(t.party));
     items.push({
       kind: "commission",
       kindLabel: KIND_LABEL.commission,
@@ -470,7 +482,7 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       href: `/targets?period=${t.period}`,
     });
   }
-  for (const a of (await AdvanceLoan.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean()) as any[]) {
+  for (const a of advances as any[]) {
     items.push({
       kind: "advance", kindLabel: KIND_LABEL.advance, id: String(a._id),
       title: `${a.employeeName} — ${a.kind === "LOAN" ? "loan" : "salary advance"} ${a.code}`,
@@ -479,7 +491,7 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       canSign: mine(a.approvals) && String(a.employee) !== user.userId, signatures: a.approvals || [], href: `/hr/money`,
     });
   }
-  for (const c of (await ExpenseClaim.find({ status: "VERIFIED" }).sort({ createdAt: 1 }).lean()) as any[]) {
+  for (const c of expenseClaims as any[]) {
     items.push({
       kind: "claim", kindLabel: KIND_LABEL.claim, id: String(c._id),
       title: `${c.employeeName} — ${c.code}`,
@@ -488,7 +500,7 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       canSign: mine(c.approvals) && String(c.employee) !== user.userId, signatures: c.approvals || [], href: `/hr/money`,
     });
   }
-  for (const r of (await Resignation.find({ status: "SETTLEMENT_PENDING" }).sort({ updatedAt: 1 }).lean()) as any[]) {
+  for (const r of exits as any[]) {
     items.push({
       kind: "settlement", kindLabel: KIND_LABEL.settlement, id: String(r._id),
       title: `${r.employeeName} — last day ${r.acceptedLwd}`,
@@ -497,7 +509,7 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       canSign: mine(r.approvals) && String(r.employee) !== user.userId, signatures: r.approvals || [], href: `/hr/exits`,
     });
   }
-  for (const e of (await Expense.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean()) as any[]) {
+  for (const e of expenses as any[]) {
     items.push({
       kind: "expense", kindLabel: KIND_LABEL.expense, id: String(e._id),
       title: `${e.code} — ${e.category}`,
@@ -506,7 +518,7 @@ export async function listPending(user: JWTPayload): Promise<PendingItem[]> {
       canSign: mine(e.approvals) && String(e.createdBy) !== user.userId, signatures: e.approvals || [], href: `/accounts/expenses`,
     });
   }
-  for (const t of (await SalaryTemplate.find({ status: "PENDING_APPROVAL" }).sort({ createdAt: 1 }).lean()) as any[]) {
+  for (const t of templates as any[]) {
     items.push({
       kind: "salaryTemplate", kindLabel: KIND_LABEL.salaryTemplate, id: String(t._id),
       title: `Salary columns from ${t.effectiveFrom}`,

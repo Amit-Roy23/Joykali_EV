@@ -35,9 +35,11 @@ export async function planFor(role: string, period: string): Promise<IPayoutPlan
 export async function planFacts(employeeIds: any[], period: string) {
   const { start, end } = getPeriodBounds(period);
   const ids = employeeIds.map((x) => String(x));
-  const emps = await User.find({ _id: { $in: ids } }).select("role reportsTo").lean();
-  const plans = new Map<string, IPayoutPlan | null>();
-  for (const r of PLAN_ROLES) plans.set(r, await planFor(r, period));
+  const [emps, planList] = await Promise.all([
+    User.find({ _id: { $in: ids } }).select("role reportsTo").lean(),
+    Promise.all(PLAN_ROLES.map((r) => planFor(r, period))),
+  ]);
+  const plans = new Map<string, IPayoutPlan | null>(PLAN_ROLES.map((r, i) => [r, planList[i]]));
   const teamOf = new Map<string, string[]>();
   const leaders = emps.filter((e) => plans.get(e.role)?.measure === "TEAM").map((e) => e._id);
   const reports = leaders.length ? await User.find({ reportsTo: { $in: leaders }, role: "FEC", status: "ACTIVE" }).select("reportsTo").lean() : [];
