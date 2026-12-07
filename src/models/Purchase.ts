@@ -13,6 +13,8 @@ export interface IPurchaseItem {
   quantity: number;
   unitCost: number; // in paise
   gstRate: number; // e.g. 5
+  /** a "without GST" item bought without GST (rate 0) */
+  nonGst?: boolean;
   totalCost: number; // in paise
 }
 
@@ -57,6 +59,7 @@ const PurchaseItemSchema = new Schema<IPurchaseItem>(
     quantity: { type: Number, required: true, min: 1 },
     unitCost: { type: Number, required: true },
     gstRate: { type: Number, required: true, default: 5 },
+    nonGst: { type: Boolean, default: false },
     totalCost: { type: Number, required: true },
   },
   { _id: false }

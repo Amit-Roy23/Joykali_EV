@@ -164,6 +164,7 @@ export default function MyHrPage() {
   if (!d) return error ? <Notice>{error}</Notice> : <PageSkeleton />;
   const t = d.todayRow;
   const s = d.month.summary;
+  const noAtt = !!d.month.exempt;
   const pendingCount = d.leaves.filter((l: any) => l.status === "PENDING").length + d.corrections.filter((c: any) => c.status === "PENDING").length;
 
   return (
@@ -184,7 +185,7 @@ export default function MyHrPage() {
       </div>
 
       <nav className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" aria-label="My HR sections">
-        {TABS.map(([k, label, Icon]) => (
+        {TABS.filter(([k]) => !(noAtt && k === "attendance")).map(([k, label, Icon]) => (
           <button
             key={k}
             onClick={() => go(k)}
@@ -199,6 +200,14 @@ export default function MyHrPage() {
 
       {tab === "today" && (
         <>
+          {noAtt ? (
+            <Card className="p-5" id="no-attendance">
+              <p className="font-display text-lg font-bold text-slate-900">No attendance for you</p>
+              <p className="mt-1 text-sm text-slate-500">
+                {d.profile.role === "MANAGING_PARTNER" ? "The Managing Partner does not mark attendance." : "HR has set you to “No attendance”."} No punch-in is needed and your pay is never cut for absence.
+              </p>
+            </Card>
+          ) : (
           <Card className="overflow-hidden">
             <div className="bg-ink-900 p-5 text-white">
               <p className="text-xs text-slate-300">{new Date(`${d.today}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}</p>
@@ -278,8 +287,9 @@ export default function MyHrPage() {
               </button>
             </div>
           </Card>
+          )}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3 sm:grid-cols-4", noAtt && "hidden")}>
             {[
               ["Present", s.present, `of ${s.workingDays} working days`],
               ["Late marks", s.lateCount, s.latePenaltyLop ? `${s.latePenaltyLop} day cut` : "every 3rd = ½ day"],
@@ -335,7 +345,7 @@ export default function MyHrPage() {
         </>
       )}
 
-      {tab === "attendance" && (
+      {tab === "attendance" && !noAtt && (
         <Card className="p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <Input id="period" type="month" className="h-9 w-40" value={period || ""} max={d.today.slice(0, 7)} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
@@ -535,7 +545,7 @@ function ProfileTab({ d, reload, onResign }: { d: any; reload: () => void; onRes
             ["Department", p.department?.name || "—"],
             ["Reports to", p.reportsTo?.name || "—"],
             ["Shift", p.shift ? `${p.shift.name} ${p.shift.start}–${p.shift.end}` : "General"],
-            ["Attendance", p.attendanceMode === "OFFICE" ? "Office" : p.attendanceMode === "HYBRID" ? "Office + field visits" : "Field (photo + GPS)"],
+            ["Attendance", p.role === "MANAGING_PARTNER" || p.attendanceMode === "NONE" ? "Not taken" : p.attendanceMode === "OFFICE" ? "Office" : p.attendanceMode === "HYBRID" ? "Office + field visits" : "Field (photo + GPS)"],
             ["Notice period", `${p.noticeDays ?? 30} days`],
           ].map(([k, v]) => (
             <div key={k}>

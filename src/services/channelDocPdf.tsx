@@ -1,4 +1,5 @@
 import React from "react";
+import { chassisText } from "@/lib/vehicleNo";
 import { Document, Image, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
 import { LOGO_PNG_DATA_URI } from "@/lib/brandLogo";
 import { numberToWordsINR } from "@/lib/money";
@@ -117,7 +118,7 @@ function TransferChallan({ company, t }: TransferChallanProps) {
           <View key={v.chassisNumber} style={s.tr} wrap={false}>
             <Text style={[s.c, { width: 20 }]}>{i + 1}</Text>
             <Text style={[s.c, { flex: 1 }]}>{v.modelName} — Electric vehicle</Text>
-            <Text style={[s.c, { width: 130 }]}>{v.chassisNumber}</Text>
+            <Text style={[s.c, { width: 130 }]}>{chassisText(v.chassisNumber)}</Text>
             <Text style={[s.c, { width: 90 }, s.right]}>{money(v.value || 0)}</Text>
           </View>
         ))}

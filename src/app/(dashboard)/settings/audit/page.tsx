@@ -80,6 +80,7 @@ export default function AuditLogPage() {
               <option value="PAYROLL">Payroll Runs</option>
               <option value="SETTINGS">Settings</option>
               <option value="AUTH">Authentication / Logins</option>
+              <option value="APP">App screen errors</option>
             </select>
 
             <select
@@ -98,6 +99,7 @@ export default function AuditLogPage() {
               <option value="LOCK">LOCK</option>
               <option value="CANCEL">CANCEL</option>
               <option value="LOGIN">LOGIN</option>
+              <option value="APP_ERROR">Screen errors (from phones)</option>
             </select>
           </div>
         </CardHeader>

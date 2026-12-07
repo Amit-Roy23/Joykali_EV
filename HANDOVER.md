@@ -118,6 +118,23 @@ not the demo password.
   itself is checked — a renamed file that is not really a PDF / image is refused.
 - **Salary** — *Employees → the person → Salary*: revise up or down (with bank and PAN); a revision
   waiting for approval can be **edited** (approvals start again) or **withdrawn**.
+- **Without-GST items** — in the item master tick **Without GST item**. Buying it adds no GST (the
+  purchase line is locked at "Without GST"). Selling it makes a **Bill of Supply** (no GST, own number
+  series JKBS/…) instead of a GST invoice. Without-GST and GST items cannot be on the same bill — make
+  two bills. A without-GST item cannot be added to a vehicle's GST invoice; bill it under Parts &
+  Accessories Sale. Switching an item between GST and without-GST is a rate change (needs rate
+  permission, kept in the rate history).
+- **Chassis, motor and battery numbers are optional** (purchase entry and opening stock). A vehicle
+  without a chassis number gets a temporary tag **TBA-000123** so it can still be picked, moved and
+  sold. Type the real number later on the vehicle's page (*Correct details*). After the sale, numbers
+  that were never recorded can still be filled in; a number already on the invoice cannot be changed.
+  Invoices print "Not recorded" instead of the tag.
+- **Attendance** — the **Managing Partner never marks attendance**: no punch, not in the team / roster
+  / register views, and never any loss of pay for absence. HR can set anyone else to the same with
+  *Attendance → No attendance* on the person's HR panel.
+- **Phones using Chrome "Translate" (e.g. Bengali)** — the app is now protected against the crash this
+  caused ("This screen could not open"). If any screen still fails, the reason is recorded under
+  *Settings → Audit log → Screen errors (from phones)*.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
 
 ## If something goes wrong

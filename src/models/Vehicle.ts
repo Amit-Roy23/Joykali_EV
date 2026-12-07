@@ -33,9 +33,11 @@ export interface IVehicle {
 
 const VehicleSchema = new Schema<IVehicle>(
   {
+    // always set: the real chassis, or a temporary "TBA-000123" tag until it is known
     chassisNumber: { type: String, required: true, unique: true, uppercase: true, trim: true, index: true },
-    motorNumber: { type: String, required: true, uppercase: true, trim: true },
-    batteryNumber: { type: String, required: true, uppercase: true, trim: true },
+    // optional: may be filled in later
+    motorNumber: { type: String, default: "", uppercase: true, trim: true },
+    batteryNumber: { type: String, default: "", uppercase: true, trim: true },
     chargerNumber: { type: String, uppercase: true, trim: true },
     color: { type: String, required: true, trim: true },
     model: { type: Schema.Types.ObjectId, ref: "VehicleModel", required: true, index: true },

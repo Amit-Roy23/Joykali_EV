@@ -93,7 +93,10 @@ function PartsSales() {
                   return (
                     <TableRow key={s._id} className={cn(s.status === "CANCELLED" && "opacity-60")}>
                       <TableCell>
-                        <p className="font-mono text-xs font-semibold">{s.saleCode}</p>
+                        <p className="font-mono text-xs font-semibold">
+                          {s.saleCode}
+                          {s.billType === "BILL_OF_SUPPLY" && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-amber-800">Bill of Supply · no GST</span>}
+                        </p>
                         <p className="text-[11px] text-slate-500">
                           {dt(s.saleDate)} · {s.soldByName}
                           {s.source === "BATTERY_JOB" ? " · battery replacement" : ""}

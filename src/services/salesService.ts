@@ -157,6 +157,9 @@ export async function createSale(
     // Accessories / parts billed on the same invoice.
     const defaultWh = vehicle.warehouse || (await mainWarehouse(session))._id;
     const itemLines = input.items?.length ? await priceLines(session, input.items, input.itemsWarehouseId || defaultWh) : [];
+    // a vehicle invoice is a GST tax invoice: "without GST" items go on a separate Bill of Supply
+    const nonGstLines = itemLines.filter((l) => l.nonGst);
+    if (nonGstLines.length) throw new Error(`${nonGstLines.map((l) => l.name).join(", ")} ${nonGstLines.length > 1 ? "are" : "is"} without GST — sell ${nonGstLines.length > 1 ? "them" : "it"} on a separate Bill of Supply (Parts & Accessories Sale), not on the vehicle's GST invoice`);
     const itemsTotal = itemLines.reduce((t, l) => t + l.amount, 0);
 
     const totalAmount = exShowroom - discount + gst + registration + insurance + accessories + itemsTotal;

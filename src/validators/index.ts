@@ -11,9 +11,10 @@ export const ChangePasswordSchema = z
     currentPassword: z.string().min(1, "Current password is required"),
     newPassword: z
       .string()
-      .min(6, "New password must be at least 6 characters")
-      .regex(/[A-Z]/, "Must contain at least one uppercase letter")
-      .regex(/[0-9]/, "Must contain at least one number"),
+      // the full rule (8+ characters, letters and numbers) is lib/passwordRules — same as everywhere else
+      .min(8, "New password: at least 8 characters")
+      .regex(/[0-9]/, "New password: use both letters and numbers")
+      .regex(/[A-Za-z]/, "New password: use both letters and numbers"),
     confirmPassword: z.string().min(1, "Please confirm your password"),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {
@@ -112,9 +113,10 @@ export const PurchaseLineItemSchema = z.object({
   vehicles: z
     .array(
       z.object({
-        chassisNumber: z.string().min(3, "Chassis number is required"),
-        motorNumber: z.string().min(3, "Motor number is required"),
-        batteryNumber: z.string().min(3, "Battery number is required"),
+        // optional — a vehicle without a chassis number gets a temporary TBA tag
+        chassisNumber: z.string().optional().default(""),
+        motorNumber: z.string().optional().default(""),
+        batteryNumber: z.string().optional().default(""),
         chargerNumber: z.string().optional(),
         color: z.string().min(2, "Color is required"),
       })

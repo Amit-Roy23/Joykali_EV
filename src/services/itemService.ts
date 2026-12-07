@@ -179,7 +179,7 @@ export async function moveStock(session: Session, user: JWTPayload | null, m: Mo
 /* Item master                                                         */
 /* ------------------------------------------------------------------ */
 
-const RATE_FIELDS = ["purchasePrice", "sellingPrice", "dealerPrice", "gstRate", "hsnCode"] as const;
+const RATE_FIELDS = ["purchasePrice", "sellingPrice", "dealerPrice", "gstRate", "nonGst", "hsnCode"] as const;
 const RATE_LABEL: Record<string, string> = {
   purchasePrice: "Purchase rate",
   sellingPrice: "Selling rate",
@@ -188,6 +188,7 @@ const RATE_LABEL: Record<string, string> = {
   superDistributorPrice: "Super distributor rate",
   subDealerPrice: "Sub-dealer rate",
   gstRate: "GST %",
+  nonGst: "Without GST",
   hsnCode: "HSN",
 };
 export { RATE_LABEL };
@@ -200,6 +201,8 @@ export interface ItemInput {
   unit?: string;
   hsnCode: string;
   gstRate: number;
+  /** bought without GST and sold on a Bill of Supply */
+  nonGst?: boolean;
   purchaseRupees: number;
   sellingRupees: number;
   dealerRupees?: number | null;
@@ -215,9 +218,12 @@ function validItem(input: ItemInput) {
   if (!input.name?.trim()) throw new ItemError("Enter the item name");
   if (!ITEM_CATEGORIES.includes(input.category)) throw new ItemError("Choose the item type");
   if (!/^\d{4,8}$/.test(String(input.hsnCode || "").trim())) throw new ItemError("HSN code must be 4 to 8 digits");
+  // "Without GST" items carry no GST at all
+  if (input.nonGst) input.gstRate = 0;
   if (![0, 5, 12, 18, 28].includes(Number(input.gstRate))) throw new ItemError("GST rate must be 0, 5, 12, 18 or 28%");
-  // Batteries sold on their own (spare, replacement, or from a vehicle sold without one) carry 18% GST.
-  if (input.category === "BATTERY" && Number(input.gstRate) !== BATTERY_GST) throw new ItemError(`Batteries are billed at ${BATTERY_GST}% GST`);
+  // Batteries sold on their own (spare, replacement, or from a vehicle sold without one) carry 18% GST —
+  // unless the battery is "without GST" stock.
+  if (input.category === "BATTERY" && !input.nonGst && Number(input.gstRate) !== BATTERY_GST) throw new ItemError(`Batteries are billed at ${BATTERY_GST}% GST`);
   for (const [k, v] of [["purchase rate", input.purchaseRupees], ["selling rate", input.sellingRupees]] as const) {
     if (!Number.isFinite(Number(v)) || Number(v) < 0) throw new ItemError(`Enter a valid ${k}`);
   }
@@ -229,7 +235,7 @@ let batteryGstChecked = false;
 async function ensureBatteryGst() {
   if (batteryGstChecked) return;
   batteryGstChecked = true;
-  const wrong = await Item.find({ category: "BATTERY", gstRate: { $ne: BATTERY_GST } }).select("gstRate").lean();
+  const wrong = await Item.find({ category: "BATTERY", nonGst: { $ne: true }, gstRate: { $ne: BATTERY_GST } }).select("gstRate").lean();
   for (const w of wrong as any[]) {
     await Item.updateOne(
       { _id: w._id },
@@ -272,6 +278,7 @@ export async function createItem(user: JWTPayload, input: ItemInput) {
     unit: input.unit || "PCS",
     hsnCode: String(input.hsnCode).trim(),
     gstRate: Number(input.gstRate),
+    nonGst: !!input.nonGst,
     purchasePrice: rupeesToPaise(Number(input.purchaseRupees)),
     sellingPrice: rupeesToPaise(Number(input.sellingRupees)),
     dealerPrice: input.dealerRupees ? rupeesToPaise(Number(input.dealerRupees)) : null,
@@ -298,9 +305,10 @@ export async function updateItem(user: JWTPayload, id: string, input: ItemInput)
     sellingPrice: rupeesToPaise(Number(input.sellingRupees)),
     dealerPrice: input.dealerRupees ? rupeesToPaise(Number(input.dealerRupees)) : null,
     gstRate: Number(input.gstRate),
+    nonGst: input.nonGst === undefined ? !!item.nonGst : !!input.nonGst,
     hsnCode: String(input.hsnCode).trim(),
   };
-  const changes = RATE_FIELDS.filter((f) => String((item as any)[f] ?? "") !== String(next[f] ?? "")).map((f) => ({ field: f, from: (item as any)[f] ?? null, to: next[f] }));
+  const changes = RATE_FIELDS.filter((f) => String((item as any)[f] ?? (f === "nonGst" ? false : "")) !== String(next[f] ?? "")).map((f) => ({ field: f, from: (item as any)[f] ?? null, to: next[f] }));
   if (changes.length && !(await hasPermission(user.role, "price.manage"))) throw new ItemError("You can edit item details but not its rates", 403);
   if (input.serialTracked !== undefined && input.serialTracked !== item.serialTracked) {
     const held = await ItemStock.exists({ item: item._id, qty: { $gt: 0 } });
@@ -541,7 +549,9 @@ export async function priceLines(session: Session, lines: LineInput[], defaultWa
     const discount = rupeesToPaise(Number(l.discountRupees || 0));
     if (discount < 0 || discount > rate * qty) throw new ItemError(`${item.name}: discount cannot be more than the line value`);
     const taxable = rate * qty - discount;
-    const gst = Math.round((taxable * item.gstRate) / 100);
+    const nonGst = !!item.nonGst;
+    const gstRate = nonGst ? 0 : item.gstRate;
+    const gst = Math.round((taxable * gstRate) / 100);
     out.push({
       item: item._id as any,
       name: item.name,
@@ -551,7 +561,8 @@ export async function priceLines(session: Session, lines: LineInput[], defaultWa
       qty,
       rate,
       discount,
-      gstRate: item.gstRate,
+      gstRate,
+      nonGst,
       taxable,
       gst,
       amount: taxable + gst,
@@ -615,6 +626,18 @@ async function checkSaleDate(dateStr: string | undefined) {
   return dateStr ? d : new Date();
 }
 
+/** TAX_INVOICE for GST items, BILL_OF_SUPPLY when every line is a "without GST" item; never mixed. */
+export function billTypeOf(lines: Array<{ name: string; nonGst?: boolean }>): "TAX_INVOICE" | "BILL_OF_SUPPLY" {
+  const non = lines.filter((l) => l.nonGst);
+  if (!non.length) return "TAX_INVOICE";
+  if (non.length === lines.length) return "BILL_OF_SUPPLY";
+  const withGst = lines.filter((l) => !l.nonGst);
+  throw new ItemError(
+    `Without-GST items (${non.map((l) => l.name).join(", ")}) cannot be on the same bill as GST items (${withGst.map((l) => l.name).join(", ")}). ` +
+      `Make two bills: a GST invoice for the GST items and a Bill of Supply for the without-GST items.`
+  );
+}
+
 export async function createPartsSale(user: JWTPayload, input: PartsSaleInput, opts: { source?: "COUNTER" | "BATTERY_JOB"; batteryJob?: any; session?: Session } = {}) {
   const w = await guardWarehouse(user, input.warehouseId);
   if (!input.customer?.name?.trim()) throw new ItemError("Enter the customer name");
@@ -629,6 +652,9 @@ export async function createPartsSale(user: JWTPayload, input: PartsSaleInput, o
 
   const run = async (session: Session) => {
     const lines = await priceLines(session, input.lines, w._id);
+    // "Without GST" items are sold on a Bill of Supply (no GST); they cannot share a bill with
+    // GST items, because one is a tax invoice and the other is not.
+    const billType = billTypeOf(lines);
     const subTotal = lines.reduce((t, l) => t + l.taxable, 0);
     const gstAmount = lines.reduce((t, l) => t + l.gst, 0);
     const totalAmount = subTotal + gstAmount;
@@ -639,7 +665,7 @@ export async function createPartsSale(user: JWTPayload, input: PartsSaleInput, o
           ? totalAmount
           : rupeesToPaise(Number(input.amountReceivedRupees));
     if (received < 0 || received > totalAmount) throw new ItemError("Amount received cannot be more than the invoice total");
-    const saleCode = await generateFyCode("PARTS_SALE", saleDate, session);
+    const saleCode = await generateFyCode(billType === "BILL_OF_SUPPLY" ? "BILL_OF_SUPPLY" : "PARTS_SALE", saleDate, session);
     const [sale] = await PartsSale.create(
       [
         {
@@ -655,6 +681,7 @@ export async function createPartsSale(user: JWTPayload, input: PartsSaleInput, o
           payments: received > 0 ? [{ amount: received, date: saleDate, mode: input.paymentMode, reference: input.reference?.trim() }] : [],
           status: "DELIVERED",
           source: opts.source || "COUNTER",
+          billType,
           batteryJob: opts.batteryJob || null,
           chassisNumber: input.chassisNumber?.trim().toUpperCase() || undefined,
           notes: input.notes?.trim(),

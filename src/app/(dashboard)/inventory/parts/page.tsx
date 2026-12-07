@@ -136,7 +136,7 @@ export default function PartsStockPage() {
                       </TableCell>
                       <TableCell className="text-right text-xs tabular">
                         {rupees(i.sellingPrice)}
-                        <p className="text-[11px] text-slate-400">+{i.gstRate}% GST</p>
+                        <p className="text-[11px] text-slate-400">{i.nonGst ? <span className="font-semibold text-amber-700">Without GST</span> : `+${i.gstRate}% GST`}</p>
                       </TableCell>
                       {ws.map((w) => (
                         <TableCell key={w._id} className="text-right tabular">

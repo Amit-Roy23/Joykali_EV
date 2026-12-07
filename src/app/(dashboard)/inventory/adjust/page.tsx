@@ -342,7 +342,8 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
     if (m && !cost) setCost(String((m.purchasePrice || 0) / 100 || ""));
   };
   const set = (i: number, k: string, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: k === "color" ? v : v.toUpperCase() } : r)));
-  const filled = rows.filter((r) => r.chassisNumber.trim());
+  // numbers are optional: a row counts once anything (even just the colour) is typed in it
+  const filled = rows.filter((r) => r.chassisNumber.trim() || r.motorNumber.trim() || r.batteryNumber.trim() || r.color.trim());
 
   const save = async () => {
     setBusy(true);
@@ -360,7 +361,7 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
 
   return (
     <Card className="space-y-4 p-4 sm:p-5">
-      <p className="text-sm text-slate-600">Vehicles already in the warehouse before using the software (no supplier invoice to enter). One model at a time. The cost per vehicle (without GST) is used for stock value and profit.</p>
+      <p className="text-sm text-slate-600">Vehicles already in the warehouse before using the software (no supplier invoice to enter). One model at a time. The cost per vehicle (without GST) is used for stock value and profit. Chassis, motor and battery numbers are optional — a vehicle without a chassis number gets a temporary tag (TBA-…) until you add it on the vehicle&apos;s page.</p>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="space-y-1.5">
           <Label>Warehouse</Label>
@@ -389,9 +390,9 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
       <div className="space-y-2">
         {rows.map((r, i) => (
           <div key={i} className="grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-            <Input placeholder="Chassis no." value={r.chassisNumber} onChange={(e) => set(i, "chassisNumber", e.target.value)} />
-            <Input placeholder="Motor no." value={r.motorNumber} onChange={(e) => set(i, "motorNumber", e.target.value)} />
-            <Input placeholder="Battery no." value={r.batteryNumber} onChange={(e) => set(i, "batteryNumber", e.target.value)} />
+            <Input placeholder="Chassis no. (optional)" value={r.chassisNumber} onChange={(e) => set(i, "chassisNumber", e.target.value)} />
+            <Input placeholder="Motor no. (optional)" value={r.motorNumber} onChange={(e) => set(i, "motorNumber", e.target.value)} />
+            <Input placeholder="Battery no. (optional)" value={r.batteryNumber} onChange={(e) => set(i, "batteryNumber", e.target.value)} />
             <Input placeholder="Charger no. (optional)" value={r.chargerNumber} onChange={(e) => set(i, "chargerNumber", e.target.value)} />
             <Input placeholder="Colour" value={r.color} onChange={(e) => set(i, "color", e.target.value)} />
             <Button variant="outline" size="sm" className="h-10" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [blankVehicle()])} aria-label="Remove row">

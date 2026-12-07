@@ -463,7 +463,7 @@ function Performance() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{r.employee.name}</p>
                 <p className="text-xs text-slate-500">
-                  {r.units} sold{r.target ? ` of ${r.target} target (${r.sales}%)` : ""} · attendance {r.attendancePct}% · {r.lateCount} late · incentive {rupees(r.incentive)}
+                  {r.units} sold{r.target ? ` of ${r.target} target (${r.sales}%)` : ""} · {r.noAttendance ? "no attendance taken" : `attendance ${r.attendancePct}% · ${r.lateCount} late`} · incentive {rupees(r.incentive)}
                 </p>
               </div>
               <span className="font-display text-xl font-bold tabular">{r.score}</span>

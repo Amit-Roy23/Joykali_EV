@@ -53,6 +53,20 @@ export const todayIst = () => istDate(new Date());
 /* ------------------------------------------------------------------ */
 
 /** Employees a user may see in team attendance / leave screens. null = everyone. */
+/**
+ * People who do not mark attendance: the Managing Partner always, and anyone HR sets to
+ * "No attendance". They never punch, are left out of the team / roster / register views, and
+ * their pay is never cut for absence (no loss-of-pay days).
+ */
+export const ATTENDANCE_EXEMPT_ROLES = ["MANAGING_PARTNER"] as const;
+export function attendanceExempt(u: { role?: string | null; attendanceMode?: string | null } | null | undefined) {
+  return !!u && ((ATTENDANCE_EXEMPT_ROLES as readonly string[]).includes(String(u.role)) || u.attendanceMode === "NONE");
+}
+/** Mongo filter for employees who do mark attendance. */
+export function attendanceStaffFilter() {
+  return { role: { $in: EMPLOYEE_ROLES.filter((r) => !(ATTENDANCE_EXEMPT_ROLES as readonly string[]).includes(r)) }, attendanceMode: { $ne: "NONE" } };
+}
+
 export async function teamScope(user: JWTPayload): Promise<mongoose.Types.ObjectId[] | null> {
   if (await hasPermission(user.role, "attendance.manage")) return null;
   if (await hasPermission(user.role, "attendance.team")) return [oid(user.userId), ...(await getTeamUserIds(user.userId))];
@@ -170,7 +184,7 @@ export async function monthAttendance(employeeId: any, period: string) {
   const first = `${period}-01`;
   const last = `${period}-${String(p.daysInMonth).padStart(2, "0")}`;
   const [emp, cfg, defShift, holidays, roster, punches, leaves, days] = await Promise.all([
-    User.findById(employeeId).select("name employeeCode role joiningDate shift department exitDate").lean(),
+    User.findById(employeeId).select("name employeeCode role joiningDate shift department exitDate attendanceMode").lean(),
     hrSettings(),
     Shift.findOne({ isDefault: true }).lean(),
     Holiday.find({ date: { $gte: first, $lte: last } }).lean(),
@@ -223,7 +237,9 @@ export async function monthAttendance(employeeId: any, period: string) {
   });
   const summary = summarizeMonth(rows, cfg.latesPerHalfDay);
   const otApprovedMinutes = rows.reduce((s, r) => s + r.otApprovedMin, 0);
-  return { employee: emp, period, days: rows, summary: { ...summary, otApprovedMinutes }, tracking: !!cfg.trackingFrom && cfg.trackingFrom <= last };
+  const exempt = attendanceExempt(emp as any);
+  // exempt people: no attendance is taken, so nothing counts as absent / late / loss of pay
+  return { employee: emp, period, days: rows, summary: { ...summary, otApprovedMinutes }, tracking: !exempt && !!cfg.trackingFrom && cfg.trackingFrom <= last, exempt };
 }
 
 /* ------------------------------------------------------------------ */
@@ -245,8 +261,9 @@ export async function punch(
   input: { lat?: number; lng?: number; accuracy?: number; photo?: { name: string; type: string; data: Buffer } | null; device?: string; note?: string }
 ) {
   if (!(EMPLOYEE_ROLES as readonly string[]).includes(user.role)) throw new HrError("Only employees mark attendance", 403);
-  const me: any = await User.findById(user.userId).select("attendanceMode status").lean();
+  const me: any = await User.findById(user.userId).select("attendanceMode status role").lean();
   if (!me || me.status !== "ACTIVE") throw new HrError("Your account is not active", 403);
+  if (attendanceExempt(me)) throw new HrError("Attendance is not taken for you — no punch needed", 400);
   const cfg = await hrSettings();
   const now = new Date();
   const date = istDate(now);
@@ -329,15 +346,17 @@ export async function importBiometric(user: JWTPayload | null, rows: Array<{ emp
   if (user && !(await hasPermission(user.role, "attendance.manage"))) throw new HrError("Only HR can import biometric punches", 403);
   if (!rows.length || rows.length > 5000) throw new HrError("Send between 1 and 5000 punches");
   const codes = [...new Set(rows.map((r) => String(r.employeeCode).trim().toUpperCase()))];
-  const users = await User.find({ employeeCode: { $in: codes } }).select("employeeCode").lean();
-  const byCode = new Map(users.map((u: any) => [u.employeeCode, u._id]));
+  const users = await User.find({ employeeCode: { $in: codes } }).select("employeeCode role attendanceMode").lean();
+  // the machine may also log people who do not mark attendance (e.g. the Managing Partner): ignore them
+  const byCode = new Map(users.filter((u: any) => !attendanceExempt(u)).map((u: any) => [u.employeeCode, u._id]));
+  const exemptCodes = new Set(users.filter((u: any) => attendanceExempt(u)).map((u: any) => u.employeeCode));
   let added = 0;
   const skipped: string[] = [];
   const parsed = rows
     .map((r) => ({ code: String(r.employeeCode).trim().toUpperCase(), at: new Date(r.at) }))
     .filter((r) => {
       const ok = byCode.has(r.code) && !Number.isNaN(+r.at) && +r.at <= Date.now() + 5 * 60000;
-      if (!ok) skipped.push(`${r.code} ${isNaN(+r.at) ? "bad time" : byCode.has(r.code) ? "future time" : "unknown code"}`);
+      if (!ok) skipped.push(`${r.code} ${isNaN(+r.at) ? "bad time" : byCode.has(r.code) ? "future time" : exemptCodes.has(r.code) ? "no attendance taken" : "unknown code"}`);
       return ok;
     })
     .sort((a, b) => +a.at - +b.at);
@@ -366,6 +385,7 @@ export async function requestRegularization(user: JWTPayload, input: { date: str
   if ((input.inTime && !hm.test(input.inTime)) || (input.outTime && !hm.test(input.outTime))) throw new HrError("Times must be HH:MM");
   if (input.inTime && input.outTime && toMin(input.outTime) <= toMin(input.inTime)) throw new HrError("Out time must be after in time");
   if (!input.reason?.trim()) throw new HrError("Give a reason");
+  if (attendanceExempt(await User.findById(user.userId).select("role attendanceMode").lean())) throw new HrError("Attendance is not taken for you — nothing to correct");
   if (await Regularization.findOne({ employee: oid(user.userId), date: input.date, status: "PENDING" })) throw new HrError("You already have a pending correction for that day", 409);
   return Regularization.create({ employee: oid(user.userId), employeeName: user.name, date: input.date, inTime: input.inTime, outTime: input.outTime, reason: input.reason.trim() });
 }
@@ -567,7 +587,7 @@ export async function rosterWeek(user: JWTPayload, from: string) {
   if (!YMD.test(from)) throw new HrError("Choose a week");
   const dates = datesBetween(from, istDate(new Date(Date.parse(`${from}T00:00:00Z`) + 6 * 86400000 - IST_FIX)));
   const scope = await teamScope(user);
-  const emps = await User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, ...(scope ? { _id: { $in: scope } } : {}) })
+  const emps = await User.find({ status: "ACTIVE", ...attendanceStaffFilter(), ...(scope ? { _id: { $in: scope } } : {}) })
     .select("name employeeCode role shift department")
     .sort({ role: 1, name: 1 })
     .lean();
@@ -612,7 +632,7 @@ const IST_FIX = 0;
 
 export async function teamToday(user: JWTPayload, date = todayIst()) {
   const scope = await teamScope(user);
-  const emps = await User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, ...(scope ? { _id: { $in: scope } } : {}) })
+  const emps = await User.find({ status: "ACTIVE", ...attendanceStaffFilter(), ...(scope ? { _id: { $in: scope } } : {}) })
     .select("name employeeCode role designation")
     .sort({ name: 1 })
     .lean();
@@ -671,16 +691,17 @@ export async function performanceBoard(user: JWTPayload, period: string) {
     const att = await monthAttendance(e._id, period);
     const s: any = sales.find((x: any) => same(x._id, e._id));
     const t: any = targets.find((x: any) => same(x.employee, e._id));
-    const sc = performanceScore({ units: s?.units || 0, target: t?.targetUnits || 0, attendancePct: att.tracking ? att.summary.attendancePct : 100, lateCount: att.summary.lateCount, workingDays: att.summary.workingDays });
+    const sc = performanceScore({ units: s?.units || 0, target: t?.targetUnits || 0, attendancePct: att.tracking ? att.summary.attendancePct : 100, lateCount: att.exempt ? 0 : att.summary.lateCount, workingDays: att.summary.workingDays });
     rows.push({
       employee: e,
       units: s?.units || 0,
       value: s?.value || 0,
       target: t?.targetUnits || 0,
       incentive: (ledgers.find((l: any) => same(l.employee, e._id)) as any)?.totalEarned || 0,
-      attendancePct: att.summary.attendancePct,
-      lateCount: att.summary.lateCount,
-      lop: att.summary.lop,
+      attendancePct: att.exempt ? null : att.summary.attendancePct,
+      lateCount: att.exempt ? 0 : att.summary.lateCount,
+      lop: att.exempt ? 0 : att.summary.lop,
+      noAttendance: att.exempt,
       ...sc,
     });
   }
@@ -691,7 +712,7 @@ export async function performanceBoard(user: JWTPayload, period: string) {
 /** Employees + their month summaries for the register / late report. */
 export async function attendanceRegister(user: JWTPayload, period: string) {
   const scope = await teamScope(user);
-  const emps = await User.find({ role: { $in: [...EMPLOYEE_ROLES] }, ...(scope ? { _id: { $in: scope } } : {}) })
+  const emps = await User.find({ ...attendanceStaffFilter(), ...(scope ? { _id: { $in: scope } } : {}) })
     .select("name employeeCode role status department")
     .populate("department", "name")
     .sort({ employeeCode: 1 })

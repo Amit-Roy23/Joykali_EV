@@ -9,7 +9,7 @@ import { Input, Label } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/kit";
 import { api, Notice, rupees } from "@/components/workflow";
 import { WarehousePicker } from "@/components/warehousePicker";
-import { emptyLine, LineDraft, LinesEditor, lineTotals, useItemsAt } from "@/components/items";
+import { billKind, emptyLine, LineDraft, LinesEditor, lineTotals, useItemsAt } from "@/components/items";
 
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
@@ -29,6 +29,7 @@ export default function NewPartsSalePage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const t = lineTotals(lines, items);
+  const kind = billKind(lines, items);
 
   const save = async () => {
     setBusy(true);
@@ -95,15 +96,27 @@ export default function NewPartsSalePage() {
         </CardHeader>
         <CardContent>
           <LinesEditor lines={lines} setLines={setLines} warehouseId={warehouseId} items={items} />
+          {kind === "BILL_OF_SUPPLY" && (
+            <Notice tone="info" className="mt-3">
+              <span id="ps-bos">All items are <b>without GST</b> — this will be a <b>Bill of Supply</b> (no GST, bill number JKBS/…).</span>
+            </Notice>
+          )}
+          {kind === "MIXED" && (
+            <Notice className="mt-3">
+              <span id="ps-mixed">Without-GST items cannot be on the same bill as GST items. Make two bills: one for the GST items and a Bill of Supply for the without-GST items.</span>
+            </Notice>
+          )}
           <div className="mt-4 ml-auto w-full max-w-xs space-y-1 text-sm">
             <div className="flex justify-between">
-              <span>Taxable value</span>
+              <span>{kind === "BILL_OF_SUPPLY" ? "Value" : "Taxable value"}</span>
               <span className="tabular">{rupees(t.taxable)}</span>
             </div>
-            <div className="flex justify-between">
-              <span>GST</span>
-              <span className="tabular">{rupees(t.gst)}</span>
-            </div>
+            {kind !== "BILL_OF_SUPPLY" && (
+              <div className="flex justify-between">
+                <span>GST</span>
+                <span className="tabular">{rupees(t.gst)}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-slate-200 pt-1 text-base font-bold">
               <span>Total</span>
               <span className="tabular">{rupees(t.total)}</span>
@@ -152,8 +165,8 @@ export default function NewPartsSalePage() {
         <Button variant="outline" onClick={() => router.push("/parts-sales")}>
           Cancel
         </Button>
-        <Button disabled={busy || !warehouseId || !lines.some((l) => l.itemId)} onClick={save}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save & make invoice
+        <Button id="ps-save" disabled={busy || !warehouseId || !lines.some((l) => l.itemId) || kind === "MIXED"} onClick={save}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} {kind === "BILL_OF_SUPPLY" ? "Save & make bill of supply" : "Save & make invoice"}
         </Button>
       </div>
     </div>

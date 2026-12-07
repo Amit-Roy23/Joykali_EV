@@ -1,3 +1,5 @@
+import { isTempChassis } from "@/lib/vehicleNo";
+import { tempChassisTag } from "@/lib/codeGenerator";
 import mongoose from "mongoose";
 import { JWTPayload, Permission } from "@/types";
 import { hasPermission, canManageRole } from "@/lib/rbac";
@@ -333,29 +335,41 @@ export async function updateHoliday(user: JWTPayload, id: string, input: any) {
   return h;
 }
 
-/** Correct a vehicle's details (typing mistakes) — only while it is not sold. */
+/** Correct a vehicle's details (typing mistakes) while unsold; after the sale only fill in numbers that were never recorded. */
 export async function updateVehicleDetails(user: JWTPayload, id: string, input: any) {
   if (!(await hasPermission(user.role, "inventory.manage"))) throw new RecordError("Not allowed", 403);
   if (!mongoose.isValidObjectId(id)) throw new RecordError("Not found", 404);
   const v: any = await Vehicle.findById(id);
   if (!v) throw new RecordError("Vehicle not found", 404);
-  if (v.status === "SOLD") throw new RecordError("A sold vehicle cannot be changed — its numbers are on the customer's invoice and registration", 409);
+  // A sold vehicle's numbers are on the customer's invoice: they can only be filled in where they
+  // were never recorded (blank, or the temporary TBA tag), not changed.
+  const sold = v.status === "SOLD";
+  const blank = (x: any) => !String(x || "").trim();
   const before = { chassisNumber: v.chassisNumber, motorNumber: v.motorNumber, batteryNumber: v.batteryNumber, color: v.color };
-  if (input.chassisNumber !== undefined) {
+  if (input.chassisNumber !== undefined && t(input.chassisNumber).toUpperCase() !== v.chassisNumber) {
     const c = t(input.chassisNumber).toUpperCase();
-    if (!/^[A-Z0-9-]{5,25}$/.test(c)) throw new RecordError("Chassis number: 5–25 letters / numbers");
-    if (await Vehicle.exists({ chassisNumber: c, _id: { $ne: v._id } })) throw new RecordError("Another vehicle already has this chassis number", 409);
-    v.chassisNumber = c;
+    if (sold && !isTempChassis(v.chassisNumber)) throw new RecordError("A sold vehicle's chassis number cannot be changed — it is on the customer's invoice", 409);
+    if (!c) {
+      // clearing the chassis puts the temporary tag back
+      if (sold) throw new RecordError("Enter the chassis number");
+      if (!isTempChassis(v.chassisNumber)) v.chassisNumber = await tempChassisTag();
+    } else {
+      if (/^TBA-/.test(c)) throw new RecordError("Type the real chassis number (TBA tags are given by the system)");
+      if (!/^[A-Z0-9-]{5,25}$/.test(c)) throw new RecordError("Chassis number: 5–25 letters / numbers");
+      if (await Vehicle.exists({ chassisNumber: c, _id: { $ne: v._id } })) throw new RecordError("Another vehicle already has this chassis number", 409);
+      v.chassisNumber = c;
+    }
   }
-  if (input.motorNumber !== undefined) {
-    if (!t(input.motorNumber)) throw new RecordError("Enter the motor number");
+  if (input.motorNumber !== undefined && t(input.motorNumber).toUpperCase() !== (v.motorNumber || "")) {
+    if (sold && !blank(v.motorNumber)) throw new RecordError("A sold vehicle's motor number cannot be changed", 409);
     v.motorNumber = t(input.motorNumber).toUpperCase();
   }
-  if (input.batteryNumber !== undefined) {
-    if (!t(input.batteryNumber) && !v.batteryRemoved) throw new RecordError("Enter the battery number");
+  if (input.batteryNumber !== undefined && t(input.batteryNumber).toUpperCase() !== (v.batteryNumber || "")) {
+    if (sold && !blank(v.batteryNumber)) throw new RecordError("A sold vehicle's battery number cannot be changed", 409);
     v.batteryNumber = t(input.batteryNumber).toUpperCase();
   }
-  if (input.color !== undefined) {
+  if (input.color !== undefined && t(input.color) !== v.color) {
+    if (sold) throw new RecordError("A sold vehicle's colour cannot be changed", 409);
     if (!t(input.color)) throw new RecordError("Enter the colour");
     v.color = t(input.color);
   }
