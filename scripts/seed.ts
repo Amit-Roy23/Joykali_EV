@@ -1131,6 +1131,18 @@ async function main() {
       punchDocs.push({ employee: u._id, at: at(date, end + stay), date, type: "OUT", place, source: u.attendanceMode === "OFFICE" ? "WEB" : "MOBILE", location: { lat: 22.57 + rand() * 0.2, lng: 88.36 + rand() * 0.15, accuracy: between(8, 40) } });
     }
   }
+  // The showroom manager always stayed late on the last finished working day, so there is
+  // overtime to approve whatever day of the month the seed runs.
+  {
+    const outs = punchDocs.filter((p) => String(p.employee) === String(outletUser._id) && p.type === "OUT" && p.date < todayStr);
+    const lastOut = outs[outs.length - 1];
+    if (lastOut) {
+      const me: any = (staff as any[]).find((u) => String(u._id) === String(outletUser._id));
+      const sh = String(me?.shift || "") === String(showroomShift._id) ? showroomShift : general;
+      const end = Number(sh.end.slice(0, 2)) * 60 + Number(sh.end.slice(3));
+      lastOut.at = at(lastOut.date, end + 110);
+    }
+  }
   await AttendancePunch.insertMany(punchDocs);
 
   // Leave: an approved casual leave in the past, a pending sick leave ahead, an unpaid half day.
