@@ -2,48 +2,58 @@
 
 import Link from "next/link";
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { KeyRound, ShieldAlert, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
 export default function ChangePasswordPage() {
-  const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (newPassword !== confirmPassword) {
-      setError("Passwords do not match");
+      setError("The two new passwords do not match");
+      return;
+    }
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setError("New password: at least 8 characters, with both letters and numbers");
       return;
     }
 
     setLoading(true);
     setError(null);
-
+    // never leave the button spinning: give up after 30 s on a bad mobile connection
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
     try {
       const res = await fetch("/api/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+        signal: ctrl.signal,
+        cache: "no-store",
       });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        setError(data.error || "Failed to change password");
+        setError(data.error || "Could not change the password — try again");
         setLoading(false);
         return;
       }
-
-      router.push("/");
-      router.refresh();
+      setDone(true);
+      // A full page load, not a client-side hop: the app remembered "/" as "go to change
+      // password" from before, which kept people stuck on this screen.
+      window.location.replace("/");
     } catch (err: any) {
-      setError(err.message || "Network error");
+      setError(err?.name === "AbortError" ? "The server is taking too long — check the internet connection and try again" : "Network problem — check the internet connection and try again");
       setLoading(false);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -82,7 +92,7 @@ export default function ChangePasswordPage() {
             </div>
 
             <div>
-              <Label className="text-slate-300">New Password (min 6 chars, 1 uppercase, 1 number)</Label>
+              <Label className="text-slate-300">New password (at least 8 characters, letters and numbers)</Label>
               <Input
                 type="password"
                 required
@@ -110,12 +120,12 @@ export default function ChangePasswordPage() {
               disabled={loading}
               className="w-full bg-brand-600 hover:bg-brand-500 text-white font-semibold mt-4"
             >
-              {loading ? "Updating Password..." : "Set Password & Continue"}
+              {done ? "Password changed — opening…" : loading ? "Updating password…" : "Set Password & Continue"}
             </Button>
           </form>
         </div>
       </div>
-      <Link href="/" className="mx-auto mt-6 text-xs font-semibold text-slate-400 hover:text-white">
+      <Link href="/" prefetch={false} className="mx-auto mt-6 text-xs font-semibold text-slate-400 hover:text-white">
         ← Back to dashboard
       </Link>
     </div>

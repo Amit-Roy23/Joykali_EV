@@ -1,4 +1,5 @@
 import React from "react";
+import { chassisText, numberText } from "@/lib/vehicleNo";
 import { Document, Image, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
 import { LOGO_PNG_DATA_URI } from "@/lib/brandLogo";
 import { numberToWordsINR } from "@/lib/money";
@@ -70,6 +71,8 @@ export interface InvoiceRow {
   unit?: string;
   rate: number; // paise, per unit before GST
   gstRate: number;
+  /** "without GST" line: the GST column prints "Nil" */
+  nonGst?: boolean;
   amount: number; // paise, taxable value of the line
   tax: number; // paise, GST on the line
 }
@@ -277,7 +280,7 @@ function GstInvoice({ d }: { d: GstInvoiceData }) {
             <View style={[s.col, { width: W.gst }]}>
               {d.rows.map((r, i) => (
                 <View key={i} style={[s.cell, { height: rowH(r), alignItems: "center" }]}>
-                  <Text>{pct(r.gstRate)}</Text>
+                  <Text>{r.nonGst ? "Nil" : pct(r.gstRate)}</Text>
                 </View>
               ))}
             </View>
@@ -407,7 +410,7 @@ export function retailInvoiceData(company: CompanyProfile, sale: any): GstInvoic
       description: `${m.name || "Electric vehicle"} ${m.variant || ""}`.trim(),
       sub: [
         vehicleSpec(m, sale.withoutBattery),
-        `CHASSIS ${v.chassisNumber || "—"} · MOTOR ${v.motorNumber || "—"}${sale.withoutBattery ? "" : ` · BATTERY ${v.batteryNumber || "—"}`}${v.chargerNumber && !sale.withoutBattery ? ` · CHARGER ${v.chargerNumber}` : ""}`,
+        `CHASSIS ${chassisText(v.chassisNumber)} · MOTOR ${numberText(v.motorNumber)}${sale.withoutBattery ? "" : ` · BATTERY ${numberText(v.batteryNumber)}`}${v.chargerNumber && !sale.withoutBattery ? ` · CHARGER ${v.chargerNumber}` : ""}`,
         `COLOUR ${String(v.color || "").toUpperCase()}${pb.discount ? ` · LESS DISCOUNT ${n2(pb.discount)}` : ""}`,
       ].filter(Boolean),
       hsn: m.hsnCode || "870380",
@@ -467,15 +470,17 @@ export function retailInvoiceData(company: CompanyProfile, sale: any): GstInvoic
 export function partsInvoiceData(company: CompanyProfile, sale: any): GstInvoiceData {
   const c = sale.customer || {};
   const paid = (sale.payments || []).reduce((t: number, p: any) => t + p.amount, 0);
+  // only "without GST" items: a Bill of Supply — no GST is charged
+  const bos = sale.billType === "BILL_OF_SUPPLY";
   return {
-    title: "GST INVOICE",
+    title: bos ? "BILL OF SUPPLY" : "GST INVOICE",
     copyLabel: "Original for recipient",
     company,
     buyer: { name: c.name, lines: [c.address || ""], phone: c.phone, gstin: c.gstin, stateCode: c.stateCode || company.stateCode },
     meta: [
-      ["Invoice No.", sale.saleCode],
+      [bos ? "Bill No." : "Invoice No.", sale.saleCode],
       ["Date", fmtDate(sale.saleDate)],
-      ...(sale.chassisNumber ? ([["Vehicle", sale.chassisNumber]] as Array<[string, string]>) : []),
+      ...(sale.chassisNumber ? ([["Vehicle", chassisText(sale.chassisNumber)]] as Array<[string, string]>) : []),
       ["Billed by", sale.soldByName || "—"],
       ["Payment", sale.paymentMode === "CREDIT" ? "Credit" : sale.paymentMode],
       ["Received", `Rs. ${n2(paid)}`],
@@ -488,13 +493,14 @@ export function partsInvoiceData(company: CompanyProfile, sale: any): GstInvoice
       unit: l.unit,
       rate: l.rate,
       gstRate: l.gstRate,
+      nonGst: bos || !!l.nonGst,
       amount: l.taxable,
       tax: l.gst,
     })),
     interState: !!sale.interState,
-    remarks: sale.notes ? [sale.notes] : undefined,
+    remarks: [...(bos ? ["Goods supplied without GST — no tax is charged on this bill."] : []), ...(sale.notes ? [sale.notes] : [])],
     signLeft: "Customer's signature",
-    footer: sale.status === "CANCELLED" ? "CANCELLED INVOICE — not valid for any purpose." : undefined,
+    footer: sale.status === "CANCELLED" ? `CANCELLED ${bos ? "BILL" : "INVOICE"} — not valid for any purpose.` : undefined,
   };
 }
 
@@ -508,7 +514,7 @@ export function channelInvoiceData(company: CompanyProfile, d: any, t: { rows: a
   const rows: InvoiceRow[] = t.rows.map((r: any, i: number) => {
     const line = d.lines?.[i] || {};
     const model = opts.models?.get(String(line.model));
-    const chassis = (d.vehicles || []).filter((v: any) => String(v.model) === String(line.model)).map((v: any) => v.chassisNumber);
+    const chassis = (d.vehicles || []).filter((v: any) => String(v.model) === String(line.model)).map((v: any) => chassisText(v.chassisNumber));
     return {
       description: r.modelName,
       sub: [vehicleSpec(model), chassis.length ? `CHASSIS ${chassis.join(", ")}` : ""].filter(Boolean),
@@ -548,7 +554,7 @@ export function channelInvoiceData(company: CompanyProfile, d: any, t: { rows: a
     interState: t.interState,
     notCharged: !isInvoice,
     remarks: (d.vehicles || []).length
-      ? [`Vehicle particulars: ${(d.vehicles || []).map((v: any) => `${v.chassisNumber} (motor ${v.motorNumber || "—"}, battery ${v.batteryNumber || "—"}, ${v.color || ""})`).join("; ")}`]
+      ? [`Vehicle particulars: ${(d.vehicles || []).map((v: any) => `${chassisText(v.chassisNumber)} (motor ${numberText(v.motorNumber)}, battery ${numberText(v.batteryNumber)}, ${v.color || ""})`).join("; ")}`]
       : undefined,
     signLeft: "Received in good condition — receiver's signature & stamp",
     footer: isInvoice ? undefined : "Delivery challan under Rule 55, CGST Rules — movement of goods other than by way of supply. Computer-generated document.",

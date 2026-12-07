@@ -1,4 +1,6 @@
 "use client";
+
+import { chassisText, numberText } from "@/lib/vehicleNo";
 import { useSession } from "@/components/layout/session";
 
 import React, { useEffect, useState, use } from "react";
@@ -248,19 +250,19 @@ export default function SaleDetailPage({
               <div className="p-3 bg-white border border-slate-200 rounded-lg">
                 <span className="text-[10px] text-slate-400 block uppercase font-semibold">Chassis No</span>
                 <span className="font-mono font-bold text-slate-900 text-xs mt-0.5 block">
-                  {vehicle?.chassisNumber}
+                  {vehicle ? chassisText(vehicle.chassisNumber) : ""}
                 </span>
               </div>
               <div className="p-3 bg-white border border-slate-200 rounded-lg">
                 <span className="text-[10px] text-slate-400 block uppercase font-semibold">Motor No</span>
                 <span className="font-mono font-bold text-slate-900 text-xs mt-0.5 block">
-                  {vehicle?.motorNumber}
+                  {vehicle ? numberText(vehicle.motorNumber) : ""}
                 </span>
               </div>
               <div className="p-3 bg-white border border-slate-200 rounded-lg">
                 <span className="text-[10px] text-slate-400 block uppercase font-semibold">Battery No</span>
                 <span className="font-mono font-bold text-slate-900 text-xs mt-0.5 block">
-                  {vehicle?.batteryNumber}
+                  {vehicle ? numberText(vehicle.batteryNumber) : ""}
                 </span>
                 {sale.withoutBattery && <span className="mt-1 block text-[10px] font-semibold text-amber-700">Sold without battery — battery back in stock</span>}
               </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { isTempChassis } from "@/lib/vehicleNo";
+
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock, MapPin, Truck, User, ArrowDownRight } from "lucide-react";
@@ -39,6 +41,9 @@ export default function VehicleDetailPage({
   }
 
   const { vehicle, movements = [] } = data;
+  const tempTag = isTempChassis(vehicle.chassisNumber);
+  const missing = tempTag || !vehicle.motorNumber || !vehicle.batteryNumber;
+  const sold = vehicle.status === "SOLD";
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -52,21 +57,22 @@ export default function VehicleDetailPage({
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold font-mono text-slate-900">{vehicle.chassisNumber}</h1>
             <StatusBadge status={vehicle.status} />
-            {can("inventory.manage") && vehicle.status !== "SOLD" && (
+            {tempTag && <Badge variant="warning">chassis not recorded yet</Badge>}
+            {can("inventory.manage") && (!sold || missing) && (
               <EditButton
-                title={`Correct details — ${vehicle.chassisNumber}`}
+                title={`${sold ? "Add missing numbers" : "Correct details"} — ${vehicle.chassisNumber}`}
                 url={`/api/vehicles/${vehicle._id}`}
-                initial={{ chassisNumber: vehicle.chassisNumber, motorNumber: vehicle.motorNumber, batteryNumber: vehicle.batteryNumber, color: vehicle.color, reason: "" }}
+                initial={{ chassisNumber: tempTag ? "" : vehicle.chassisNumber, motorNumber: vehicle.motorNumber, batteryNumber: vehicle.batteryNumber, color: vehicle.color, reason: "" }}
                 fields={[
-                  { key: "chassisNumber", label: "Chassis number", upper: true },
+                  { key: "chassisNumber", label: "Chassis number", upper: true, hint: tempTag ? `Not recorded yet — the vehicle is tagged ${vehicle.chassisNumber} until you type it` : undefined },
                   { key: "motorNumber", label: "Motor number", upper: true },
                   { key: "batteryNumber", label: "Battery number", upper: true },
                   { key: "color", label: "Colour" },
                   { key: "reason", label: "Why is it being corrected?", hint: "e.g. typing mistake at purchase entry" },
                 ]}
-                note="Only an unsold vehicle can be corrected; the change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."
+                note={sold ? "This vehicle is sold: only numbers that were never recorded can be filled in." : "Chassis, motor and battery numbers are optional and can be added any time. Every change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."}
                 onSaved={() => setTick((t) => t + 1)}
-                label="Correct details"
+                label={sold ? "Add missing numbers" : "Correct details"}
               />
             )}
           </div>
@@ -84,7 +90,7 @@ export default function VehicleDetailPage({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="font-mono text-sm font-bold text-slate-800">{vehicle.motorNumber}</p>
+            <p className="font-mono text-sm font-bold text-slate-800">{vehicle.motorNumber || <span className="font-sans font-normal text-slate-400">Not recorded</span>}</p>
           </CardContent>
         </Card>
 
@@ -95,7 +101,7 @@ export default function VehicleDetailPage({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="font-mono text-sm font-bold text-slate-800">{vehicle.batteryNumber}</p>
+            <p className="font-mono text-sm font-bold text-slate-800">{vehicle.batteryNumber || <span className="font-sans font-normal text-slate-400">Not recorded</span>}</p>
           </CardContent>
         </Card>
 

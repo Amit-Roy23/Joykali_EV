@@ -41,6 +41,8 @@ export interface IItem extends Document {
   unit: string;
   hsnCode: string;
   gstRate: number;
+  /** "Without GST" stock: bought without GST and sold on a Bill of Supply (GST 0). */
+  nonGst?: boolean;
   /** Ex-GST rates in paise. */
   purchasePrice: number;
   sellingPrice: number;
@@ -66,6 +68,7 @@ const ItemSchema = new Schema<IItem>(
     unit: { type: String, default: "PCS" },
     hsnCode: { type: String, required: true, trim: true },
     gstRate: { type: Number, required: true, default: 18 },
+    nonGst: { type: Boolean, default: false, index: true },
     purchasePrice: { type: Number, required: true, default: 0, min: 0 },
     sellingPrice: { type: Number, required: true, default: 0, min: 0 },
     dealerPrice: { type: Number, default: null },
@@ -197,6 +200,8 @@ export interface IItemLine {
   rate: number; // ex-GST, per unit
   discount: number; // on the line
   gstRate: number;
+  /** a "without GST" item: no GST charged on this line */
+  nonGst?: boolean;
   taxable: number;
   gst: number;
   amount: number; // taxable + gst
@@ -215,6 +220,7 @@ export const ItemLineSchema = new Schema<IItemLine>(
     rate: { type: Number, required: true, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
     gstRate: { type: Number, required: true },
+    nonGst: { type: Boolean, default: false },
     taxable: { type: Number, required: true },
     gst: { type: Number, required: true },
     amount: { type: Number, required: true },
@@ -239,6 +245,8 @@ export interface IPartsSale extends Document {
   payments: Array<{ amount: number; date: Date; mode: string; reference?: string }>;
   status: "DELIVERED" | "CANCELLED";
   source: "COUNTER" | "BATTERY_JOB";
+  /** TAX_INVOICE (GST) or BILL_OF_SUPPLY (only "without GST" items; own number series JKBS). */
+  billType?: "TAX_INVOICE" | "BILL_OF_SUPPLY";
   batteryJob?: mongoose.Types.ObjectId | null;
   chassisNumber?: string;
   notes?: string;
@@ -266,6 +274,7 @@ const PartsSaleSchema = new Schema<IPartsSale>(
     payments: [{ _id: false, amount: Number, date: Date, mode: String, reference: String }],
     status: { type: String, enum: ["DELIVERED", "CANCELLED"], default: "DELIVERED", index: true },
     source: { type: String, enum: ["COUNTER", "BATTERY_JOB"], default: "COUNTER" },
+    billType: { type: String, enum: ["TAX_INVOICE", "BILL_OF_SUPPLY"], default: "TAX_INVOICE", index: true },
     batteryJob: ref("BatteryJob", { default: null }),
     chassisNumber: { type: String, uppercase: true, trim: true },
     notes: String,

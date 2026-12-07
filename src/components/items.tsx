@@ -85,7 +85,7 @@ export function RateHistory({ rows }: { rows: any[] }) {
 export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean; item?: any; onClose: () => void; onSaved: () => void }) {
   const { can } = useSession();
   const editing = !!item?._id;
-  const blank = { name: "", category: "SPARE_PART", brand: "", partNo: "", unit: "PCS", hsnCode: "871410", gstRate: 28, purchaseRupees: "", sellingRupees: "", dealerRupees: "", serialTracked: false, minStock: "", description: "", isActive: true, compatibleModels: [] as string[], rateNote: "" };
+  const blank = { name: "", category: "SPARE_PART", brand: "", partNo: "", unit: "PCS", hsnCode: "871410", gstRate: 28, nonGst: false, purchaseRupees: "", sellingRupees: "", dealerRupees: "", serialTracked: false, minStock: "", description: "", isActive: true, compatibleModels: [] as string[], rateNote: "" };
   const [f, setF] = useState<any>(blank);
   const [models, setModels] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
@@ -103,6 +103,7 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
         unit: item.unit || "PCS",
         hsnCode: item.hsnCode,
         gstRate: item.gstRate,
+        nonGst: !!item.nonGst,
         purchaseRupees: String((item.purchasePrice || 0) / 100),
         sellingRupees: String((item.sellingPrice || 0) / 100),
         dealerRupees: item.dealerPrice ? String(item.dealerPrice / 100) : "",
@@ -122,7 +123,7 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
     setBusy(true);
     setErr(null);
     try {
-      const body = { ...f, gstRate: f.category === "BATTERY" ? 18 : Number(f.gstRate), purchaseRupees: Number(f.purchaseRupees || 0), sellingRupees: Number(f.sellingRupees || 0), dealerRupees: f.dealerRupees === "" ? null : Number(f.dealerRupees), minStock: Number(f.minStock || 0) };
+      const body = { ...f, gstRate: f.nonGst ? 0 : f.category === "BATTERY" ? 18 : Number(f.gstRate), purchaseRupees: Number(f.purchaseRupees || 0), sellingRupees: Number(f.sellingRupees || 0), dealerRupees: f.dealerRupees === "" ? null : Number(f.dealerRupees), minStock: Number(f.minStock || 0) };
       if (editing) await api(`/api/items/${item._id}`, { method: "PUT", json: body });
       else await api("/api/items", { method: "POST", json: body });
       onSaved();
@@ -188,15 +189,22 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
               <Input id="it-hsn" inputMode="numeric" disabled={!canRates} value={f.hsnCode} onChange={(e) => setF({ ...f, hsnCode: e.target.value.replace(/\D/g, "") })} />
             </F>
             <F label="GST %">
-              <select id="it-gst" className="field" disabled={!canRates || f.category === "BATTERY"} value={f.category === "BATTERY" ? 18 : f.gstRate} onChange={set("gstRate")}>
+              <select id="it-gst" className="field" disabled={!canRates || f.nonGst || f.category === "BATTERY"} value={f.nonGst ? "" : f.category === "BATTERY" ? 18 : f.gstRate} onChange={set("gstRate")}>
+                {f.nonGst && <option value="">Without GST</option>}
                 {[0, 5, 12, 18, 28].map((g) => (
                   <option key={g} value={g}>
                     {g}%
                   </option>
                 ))}
               </select>
-              {f.category === "BATTERY" && <p className="text-[11px] text-slate-500">Batteries are always billed at 18% GST.</p>}
+              {f.category === "BATTERY" && !f.nonGst && <p className="text-[11px] text-slate-500">Batteries are always billed at 18% GST.</p>}
             </F>
+            <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 text-sm text-slate-700 sm:col-span-2">
+              <input id="it-nongst" type="checkbox" className="mt-0.5" disabled={!canRates} checked={f.nonGst} onChange={(e) => setF({ ...f, nonGst: e.target.checked })} />
+              <span>
+                <b>Without GST item</b> — bought without GST and sold on a <b>Bill of Supply</b> (no GST on the bill). It cannot be put on the same bill as GST items.
+              </span>
+            </label>
             {editing && canRates && (
               <F label="Reason for rate change">
                 <Input id="it-note" value={f.rateNote} onChange={set("rateNote")} placeholder="e.g. supplier price increase" />
@@ -464,14 +472,29 @@ export function lineTotals(lines: LineDraft[], items: any[]) {
     if (!it) continue;
     const t = Math.round((Number(l.rateRupees || 0) * Number(l.qty || 0) - Number(l.discountRupees || 0)) * 100);
     taxable += t;
-    gst += Math.round((t * it.gstRate) / 100);
+    gst += it.nonGst ? 0 : Math.round((t * it.gstRate) / 100);
   }
   return { taxable, gst, total: taxable + gst };
 }
 
 /** Lines priced from the item master (rates editable), with stock and serial checks against one warehouse. */
-export function LinesEditor({ lines, setLines, warehouseId, categories, items }: { lines: LineDraft[]; setLines: (l: LineDraft[]) => void; warehouseId: string; categories?: string[]; items: any[] }) {
-  const list = useMemo(() => items.filter((i) => i.isActive && (!categories || categories.includes(i.category))), [items, categories]);
+export function LinesEditor({
+  lines,
+  setLines,
+  warehouseId,
+  categories,
+  items,
+  gstOnly,
+}: {
+  lines: LineDraft[];
+  setLines: (l: LineDraft[]) => void;
+  warehouseId: string;
+  categories?: string[];
+  items: any[];
+  /** a GST tax invoice (vehicle sale): "without GST" items are not offered */
+  gstOnly?: boolean;
+}) {
+  const list = useMemo(() => items.filter((i) => i.isActive && (!categories || categories.includes(i.category)) && !(gstOnly && i.nonGst)), [items, categories, gstOnly]);
   const upd = (i: number, patch: Partial<LineDraft>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   return (
     <div className="space-y-2">
@@ -494,7 +517,7 @@ export function LinesEditor({ lines, setLines, warehouseId, categories, items }:
                 <option value="">— choose item —</option>
                 {list.map((x) => (
                   <option key={x._id} value={x._id}>
-                    {x.name} · {CATEGORY_LABEL[x.category]} · {x.stockHere ?? x.stock?.good ?? 0} {x.unit} in stock
+                    {x.name} · {CATEGORY_LABEL[x.category]}{x.nonGst ? " · without GST" : ""} · {x.stockHere ?? x.stock?.good ?? 0} {x.unit} in stock
                   </option>
                 ))}
               </select>
@@ -507,8 +530,8 @@ export function LinesEditor({ lines, setLines, warehouseId, categories, items }:
             </div>
             {it && (
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
-                <span>HSN {it.hsnCode} · GST {it.gstRate}%</span>
-                <span>Line: {rupees(amt)} + GST {rupees(Math.round((amt * it.gstRate) / 100))}</span>
+                <span>HSN {it.hsnCode} · {it.nonGst ? <b className="text-amber-700">Without GST</b> : `GST ${it.gstRate}%`}</span>
+                <span>Line: {rupees(amt)}{it.nonGst ? " (no GST)" : ` + GST ${rupees(Math.round((amt * it.gstRate) / 100))}`}</span>
                 {Number(l.qty) > have && <span className="font-semibold text-rose-600">Only {have} in stock at this warehouse</span>}
                 {Number(l.rateRupees) !== it.sellingPrice / 100 && <span className="text-amber-700">Rate changed from {rupees(it.sellingPrice)}</span>}
               </div>
@@ -537,4 +560,12 @@ export function useItemsAt(warehouseId: string) {
       .catch(() => setItems([]));
   }, [warehouseId]);
   return items;
+}
+
+/** Which document the chosen lines make: GST invoice, Bill of Supply (all without-GST) or a forbidden mix. */
+export function billKind(lines: LineDraft[], items: any[]): "TAX_INVOICE" | "BILL_OF_SUPPLY" | "MIXED" | null {
+  const chosen = lines.map((l) => items.find((i) => i._id === l.itemId)).filter(Boolean);
+  if (!chosen.length) return null;
+  const non = chosen.filter((i: any) => i.nonGst).length;
+  return non === 0 ? "TAX_INVOICE" : non === chosen.length ? "BILL_OF_SUPPLY" : "MIXED";
 }

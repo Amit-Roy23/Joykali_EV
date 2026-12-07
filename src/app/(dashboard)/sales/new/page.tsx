@@ -352,7 +352,7 @@ export default function NewSalePage() {
               </div>
             </CardHeader>
             <CardContent>
-              <LinesEditor lines={lines} setLines={setLines} warehouseId={itemsWh} items={shelf} categories={["ACCESSORY", "SPARE_PART", "CHARGER", "BATTERY"]} />
+              <LinesEditor lines={lines} setLines={setLines} warehouseId={itemsWh} items={shelf} categories={["ACCESSORY", "SPARE_PART", "CHARGER", "BATTERY"]} gstOnly />
             </CardContent>
           </Card>
 

@@ -5,7 +5,8 @@ import { Supplier } from "@/models/Supplier";
 import { StockMovement } from "@/models/StockMovement";
 import { Item } from "@/models/Item";
 import { Warehouse } from "@/models/Warehouse";
-import { generatePurchaseCode } from "@/lib/codeGenerator";
+import { generatePurchaseCode, tempChassisTag } from "@/lib/codeGenerator";
+import { isTempChassis } from "@/lib/vehicleNo";
 import { rupeesToPaise } from "@/lib/money";
 import { withTransaction } from "@/lib/db";
 import { hasPermission } from "@/lib/rbac";
@@ -101,16 +102,20 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
     let gstAmountPaise = 0;
     const formattedLineItems = [];
 
-    // Verify all chassis numbers across all items are globally unique
+    // Chassis / motor / battery numbers are optional. Those typed in must be valid and unique.
     const allChassis: string[] = [];
     for (const item of input.lineItems) {
       if ((item.kind || "VEHICLE") === "VEHICLE" && item.vehicles) {
         for (const v of item.vehicles) {
-          const upper = v.chassisNumber.trim().toUpperCase();
+          const upper = String(v.chassisNumber || "").trim().toUpperCase();
+          if (!upper) continue;
+          if (isTempChassis(upper) || /^TBA-/.test(upper)) throw new PurchaseError(`${upper}: leave the chassis blank instead of typing a TBA tag`);
+          if (!/^[A-Z0-9-]{5,25}$/.test(upper)) throw new PurchaseError(`Chassis number ${upper}: 5–25 letters / numbers`);
           if (allChassis.includes(upper)) {
             throw new PurchaseError(`Duplicate chassis number in input: ${upper}`);
           }
           allChassis.push(upper);
+          if (!String(v.color || "").trim()) throw new PurchaseError(`Chassis ${upper}: enter the colour`);
         }
       }
     }
@@ -145,7 +150,11 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
       }
       const unitCostPaise = rupeesToPaise(line.unitCost);
       const lineCost = unitCostPaise * qty;
-      const itemGst = Math.round(lineCost * ((line.gstRate ?? 5) / 100));
+      // a "without GST" item is bought without GST: the line carries no GST whatever was typed
+      const nonGst = kind === "ITEM" && !!items.get(String(line.itemId))?.nonGst;
+      const gstRate = nonGst ? 0 : (line.gstRate ?? 5);
+      if (![0, 5, 12, 18, 28].includes(Number(gstRate))) throw new PurchaseError(`${description}: GST must be 0, 5, 12, 18 or 28%`);
+      const itemGst = Math.round(lineCost * (gstRate / 100));
 
       subTotalPaise += lineCost;
       gstAmountPaise += itemGst;
@@ -159,7 +168,8 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
         serials: kind === "ITEM" && line.serials?.length ? line.serials.map((s) => s.trim().toUpperCase()).filter(Boolean) : undefined,
         quantity: qty,
         unitCost: unitCostPaise,
-        gstRate: line.gstRate ?? 5,
+        gstRate,
+        nonGst,
         totalCost: lineCost + itemGst,
       });
     }
@@ -215,11 +225,11 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
           const createdVehicleDocs = await Vehicle.create(
             [
               {
-                chassisNumber: v.chassisNumber.trim().toUpperCase(),
-                motorNumber: v.motorNumber.trim().toUpperCase(),
-                batteryNumber: v.batteryNumber.trim().toUpperCase(),
+                chassisNumber: String(v.chassisNumber || "").trim().toUpperCase() || (await tempChassisTag(session)),
+                motorNumber: String(v.motorNumber || "").trim().toUpperCase(),
+                batteryNumber: String(v.batteryNumber || "").trim().toUpperCase(),
                 chargerNumber: v.chargerNumber?.trim().toUpperCase(),
-                color: v.color.trim(),
+                color: String(v.color || "").trim() || "Not stated",
                 model: new mongoose.Types.ObjectId(line.model),
                 status: "IN_STOCK",
                 currentLocationType: "WAREHOUSE",

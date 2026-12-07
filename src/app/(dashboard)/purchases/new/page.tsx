@@ -110,8 +110,11 @@ export default function NewPurchasePage() {
       if (!l.ref) return setError(`Line ${i + 1}: choose the ${l.kind === "VEHICLE" ? "model" : "item"}`);
       if (!(Number(l.quantity) >= 1)) return setError(`Line ${i + 1}: enter the quantity`);
       if (l.kind === "VEHICLE") {
-        const bad = l.vehicles.findIndex((v) => !v.chassisNumber || !v.motorNumber || !v.batteryNumber || !v.color);
-        if (bad >= 0) return setError(`Line ${i + 1}, unit ${bad + 1}: fill chassis, motor, battery number and colour`);
+        // chassis / motor / battery numbers are optional (a blank chassis gets a temporary TBA tag)
+        const bad = l.vehicles.findIndex((v) => !v.color.trim());
+        if (bad >= 0) return setError(`Line ${i + 1}, unit ${bad + 1}: enter the colour`);
+        const short = l.vehicles.find((v) => v.chassisNumber && !/^[A-Z0-9-]{5,25}$/.test(v.chassisNumber));
+        if (short) return setError(`Line ${i + 1}: chassis number ${short.chassisNumber} must be 5–25 letters / numbers (or leave it blank)`);
       }
       const it = items.find((x) => x._id === l.ref);
       if (l.kind === "ITEM" && it?.serialTracked && splitSerials(l.serialText).length !== Number(l.quantity)) {
@@ -227,13 +230,13 @@ export default function NewPurchasePage() {
                     value={l.ref}
                     onChange={(e) => {
                       const x = opts.find((o: any) => o._id === e.target.value);
-                      upd(i, { ref: e.target.value, unitCost: x ? String((x.purchasePrice || 0) / 100) : l.unitCost, gstRate: x?.gstRate ?? l.gstRate, serialText: "" });
+                      upd(i, { ref: e.target.value, unitCost: x ? String((x.purchasePrice || 0) / 100) : l.unitCost, gstRate: x?.nonGst ? 0 : (x?.gstRate ?? l.gstRate), serialText: "" });
                     }}
                   >
                     <option value="">— choose —</option>
                     {opts.map((o: any) => (
                       <option key={o._id} value={o._id}>
-                        {l.kind === "VEHICLE" ? `${o.name} ${o.variant}` : `${o.name} · ${CATEGORY_LABEL[o.category]}${o.partNo ? ` · ${o.partNo}` : ""}`}
+                        {l.kind === "VEHICLE" ? `${o.name} ${o.variant}` : `${o.name} · ${CATEGORY_LABEL[o.category]}${o.partNo ? ` · ${o.partNo}` : ""}${o.nonGst ? " · without GST" : ""}`}
                       </option>
                     ))}
                   </select>
@@ -248,8 +251,10 @@ export default function NewPurchasePage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>GST %</Label>
-                  <select className="field" aria-label={`Line ${i + 1} GST`} value={l.gstRate} onChange={(e) => upd(i, { gstRate: Number(e.target.value) })}>
-                    {[0, 5, 12, 18, 28].map((g) => (
+                  {/* a "without GST" item is bought without GST */}
+                  <select className="field" aria-label={`Line ${i + 1} GST`} disabled={!!it?.nonGst} value={it?.nonGst ? 0 : l.gstRate} onChange={(e) => upd(i, { gstRate: Number(e.target.value) })}>
+                    {it?.nonGst && <option value={0}>Without GST</option>}
+                    {!it?.nonGst && [0, 5, 12, 18, 28].map((g) => (
                       <option key={g} value={g}>
                         {g}%
                       </option>
@@ -280,7 +285,7 @@ export default function NewPurchasePage() {
                         key={f}
                         aria-label={`Line ${i + 1} unit ${k + 1} ${f}`}
                         className="h-8 text-xs"
-                        placeholder={{ chassisNumber: "Chassis no.", motorNumber: "Motor no.", batteryNumber: "Battery no.", chargerNumber: "Charger no. (opt.)", color: "Colour" }[f]}
+                        placeholder={{ chassisNumber: "Chassis no. (optional)", motorNumber: "Motor no. (optional)", batteryNumber: "Battery no. (optional)", chargerNumber: "Charger no. (optional)", color: "Colour" }[f]}
                         value={v[f]}
                         onChange={(e) => upd(i, { vehicles: l.vehicles.map((x, j) => (j === k ? { ...x, [f]: f === "color" ? e.target.value : e.target.value.toUpperCase() } : x)) })}
                       />

@@ -182,6 +182,7 @@ export const FY_SERIES = {
   VOUCHER: "JKV",
   PAYMENT_ADVICE: "JKPA",
   PARTS_SALE: "JKSP",
+  BILL_OF_SUPPLY: "JKBS",
   BATTERY_JOB: "JKBJ",
   STOCK_ADJUST: "JKSA",
   PAYMENT_REQUEST: "JKRQ",
@@ -200,4 +201,10 @@ export async function generateFyCode(
   const fy = `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
   const seq = await getNextSequence(`${series}_${fy}`, session);
   return `${FY_SERIES[series]}/${fy}/${String(seq).padStart(4, "0")}`;
+}
+
+/** Temporary stock tag for a vehicle entered without its chassis number (see lib/vehicleNo). */
+export async function tempChassisTag(session?: any): Promise<string> {
+  const n = await getNextSequence("TEMP_CHASSIS", session);
+  return `TBA-${String(n).padStart(6, "0")}`;
 }

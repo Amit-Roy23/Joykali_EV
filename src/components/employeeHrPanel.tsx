@@ -88,11 +88,13 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
           </div>
           <div className="space-y-1.5">
             <Label>Attendance</Label>
-            <select id="hr-mode" className="field" disabled={!isHr} value={f.attendanceMode} onChange={(e) => setF({ ...f, attendanceMode: e.target.value })}>
+            <select id="hr-mode" className="field" disabled={!isHr || employee.role === "MANAGING_PARTNER"} value={employee.role === "MANAGING_PARTNER" ? "NONE" : f.attendanceMode} onChange={(e) => setF({ ...f, attendanceMode: e.target.value })}>
               <option value="FIELD">Field — selfie + GPS anywhere</option>
               <option value="OFFICE">Office — within office radius</option>
               <option value="HYBRID">Office + field — office punch in range, selfie + GPS outside</option>
+              <option value="NONE">No attendance — never punches, no pay cut for absence</option>
             </select>
+            {employee.role === "MANAGING_PARTNER" && <p className="text-xs text-slate-500">The Managing Partner never marks attendance.</p>}
           </div>
           <div className="space-y-1.5">
             <Label>Notice period (days)</Label>
@@ -132,10 +134,10 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
         <CardHeader>
           <CardTitle>This month&apos;s attendance</CardTitle>
           <CardDescription>
-            {month ? `Present ${month.summary.present}/${month.summary.workingDays} · late ${month.summary.lateCount} · loss of pay ${month.summary.lop}` : "—"}
+            {month?.exempt ? "No attendance is taken for this person" : month ? `Present ${month.summary.present}/${month.summary.workingDays} · late ${month.summary.lateCount} · loss of pay ${month.summary.lop}` : "—"}
           </CardDescription>
         </CardHeader>
-        <div className="px-5 pb-5">{month && <MonthGrid days={month.days} />}</div>
+        <div className="px-5 pb-5">{month && !month.exempt && <MonthGrid days={month.days} />}</div>
       </Card>
       {(isHr || can("employee.manage") || String(user?.userId) === id) && <EmployeeDocuments employeeId={id} self={String(user?.userId) === id} />}
     </div>
