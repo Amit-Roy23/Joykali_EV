@@ -158,44 +158,72 @@ export async function creditSummary(
   const pid = new mongoose.Types.ObjectId(String(partyId));
   const sup = supplierRef(partyType, party);
   if (sup) return networkCreditSummary(partyType, party, pid, sup, opts);
-  const entries = await LedgerEntry.find({ partyType, party: pid, book: null }).select("date debit credit").lean();
+  const data = await companyCreditData(partyType, [pid], opts);
+  return companyCreditFrom(partyType, party, data, pid);
+}
+
+type CreditData = {
+  entries: any[];
+  orders: any[];
+  dos: any[];
+  floor: Array<{ _id: { dealer: any; model: any }; n: number }>;
+  models: Map<string, any>;
+};
+
+/** The ledger, open orders, delivery orders and floor stock of the given parties: four reads, run together. */
+async function companyCreditData(
+  partyType: PartyType,
+  pids: mongoose.Types.ObjectId[],
+  opts: { excludeOrder?: string | mongoose.Types.ObjectId } = {}
+): Promise<CreditData> {
+  const [entries, orders, dos, floor] = await Promise.all([
+    LedgerEntry.find({ partyType, party: { $in: pids }, book: null }).select("party date debit credit").lean(),
+    ChannelOrder.find({
+      partyType,
+      party: { $in: pids },
+      status: { $in: ["PENDING_APPROVAL", "APPROVED", "PARTIALLY_DISPATCHED"] },
+      ...(opts.excludeOrder ? { _id: { $ne: new mongoose.Types.ObjectId(String(opts.excludeOrder)) } } : {}),
+    })
+      .select("party lines")
+      .lean(),
+    DeliveryOrder.find({ partyType, party: { $in: pids }, status: { $in: PIPELINE_STATUSES[partyType] } })
+      .select("party lines")
+      .lean(),
+    partyType === "DEALER"
+      ? Vehicle.aggregate([
+          { $match: { status: "ALLOCATED_TO_DEALER", currentLocationDealer: { $in: pids } } },
+          { $group: { _id: { dealer: "$currentLocationDealer", model: "$model" }, n: { $sum: 1 } } },
+        ])
+      : Promise.resolve([] as any[]),
+  ]);
+  const modelIds = [...new Set(floor.map((f: any) => String(f._id.model)))];
+  const models = modelIds.length ? await VehicleModel.find({ _id: { $in: modelIds } }).lean() : [];
+  return { entries, orders, dos, floor, models: new Map(models.map((m: any) => [String(m._id), m])) };
+}
+
+function companyCreditFrom(partyType: PartyType, party: any, data: CreditData, pid: mongoose.Types.ObjectId): CreditSummary {
+  const key = String(pid);
+  const entries = data.entries.filter((e) => String(e.party) === key);
+  const orders = data.orders.filter((o) => String(o.party) === key);
+  const dos = data.dos.filter((d) => String(d.party) === key);
   const ledgerBalance = entries.reduce((s, e) => s + (e.debit || 0) - (e.credit || 0), 0);
   const overdue = overdueAmount(entries as any, party.creditDays);
-
-  const orders = await ChannelOrder.find({
-    partyType,
-    party: pid,
-    status: { $in: ["PENDING_APPROVAL", "APPROVED", "PARTIALLY_DISPATCHED"] },
-    ...(opts.excludeOrder ? { _id: { $ne: new mongoose.Types.ObjectId(String(opts.excludeOrder)) } } : {}),
-  }).lean();
   const openOrders = orders.reduce(
     (s, o) =>
       s +
-      o.lines.reduce((t, l) => t + lineValue(Math.max(0, l.quantity - (l.dispatchedQty || 0)), l.unitPrice, l.gstRate).total, 0),
+      o.lines.reduce((t: number, l: any) => t + lineValue(Math.max(0, l.quantity - (l.dispatchedQty || 0)), l.unitPrice, l.gstRate).total, 0),
     0
   );
-
-  const dos = await DeliveryOrder.find({ partyType, party: pid, status: { $in: PIPELINE_STATUSES[partyType] } })
-    .select("lines")
-    .lean();
   const pipeline = dos.reduce(
-    (s, d) => s + d.lines.reduce((t, l) => t + lineValue(l.quantity, l.unitPrice, l.gstRate).total, 0),
+    (s, d) => s + d.lines.reduce((t: number, l: any) => t + lineValue(l.quantity, l.unitPrice, l.gstRate).total, 0),
     0
   );
 
   let consignment = 0;
-  if (partyType === "DEALER") {
-    const floor = await Vehicle.aggregate([
-      { $match: { status: "ALLOCATED_TO_DEALER", currentLocationDealer: pid } },
-      { $group: { _id: "$model", n: { $sum: 1 } } },
-    ]);
-    if (floor.length) {
-      const models = await VehicleModel.find({ _id: { $in: floor.map((f: any) => f._id) } }).lean();
-      for (const f of floor) {
-        const m: any = models.find((x: any) => String(x._id) === String(f._id));
-        if (m) consignment += lineValue(f.n, channelPrice(m, "DEALER"), m.gstRate ?? 5).total;
-      }
-    }
+  for (const f of data.floor) {
+    if (String(f._id.dealer) !== key) continue;
+    const m: any = data.models.get(String(f._id.model));
+    if (m) consignment += lineValue(f.n, channelPrice(m, "DEALER"), m.gstRate ?? 5).total;
   }
 
   // An advance (credit balance) counts: money paid ahead funds new orders.
@@ -221,6 +249,36 @@ export async function creditSummary(
   };
 }
 
+/**
+ * Credit of many parties for a list screen: the company-credit ones in one batch of reads (not five
+ * reads per party); partners supplied by another partner are worked out one by one, as before.
+ * Returns id → summary (null when it could not be worked out).
+ */
+export async function creditSummaries(partyType: PartyType, docs: any[]): Promise<Map<string, CreditSummary | null>> {
+  const out = new Map<string, CreditSummary | null>();
+  const parties = docs.map((doc) => ({
+    ...doc,
+    code: partyType === "DEALER" ? doc.dealerCode : doc.distributorCode,
+    creditLimit: doc.creditLimit || 0,
+    creditDays: doc.creditDays ?? 30,
+  }));
+  const company = parties.filter((p) => !supplierRef(partyType, p));
+  const network = parties.filter((p) => supplierRef(partyType, p));
+  const [data, nets] = await Promise.all([
+    company.length ? companyCreditData(partyType, company.map((p) => new mongoose.Types.ObjectId(String(p._id)))) : null,
+    Promise.all(network.map((p) => creditSummary(partyType, p._id).catch(() => null))),
+  ]);
+  for (const p of company) {
+    try {
+      out.set(String(p._id), companyCreditFrom(partyType, p, data!, new mongoose.Types.ObjectId(String(p._id))));
+    } catch {
+      out.set(String(p._id), null);
+    }
+  }
+  network.forEach((p, i) => out.set(String(p._id), nets[i]));
+  return out;
+}
+
 /** Credit a supplying partner gives its own buyer (secondary trade, in the partner's books). */
 async function networkCreditSummary(
   partyType: PartyType,
@@ -231,18 +289,20 @@ async function networkCreditSummary(
 ): Promise<CreditSummary> {
   const { NetworkOrder } = await import("@/models/NetworkOrder");
   const { PartnerSale } = await import("@/models/PartnerSale");
-  const supplier = await getParty(sup.type, sup.id);
-  const entries = await LedgerEntry.find({ partyType, party: pid, bookType: sup.type, book: sup.id })
-    .select("date debit credit")
-    .lean();
+  const [supplier, entries, orders]: [any, any[], any[]] = await Promise.all([
+    getParty(sup.type, sup.id),
+    LedgerEntry.find({ partyType, party: pid, bookType: sup.type, book: sup.id }).select("date debit credit").lean(),
+    NetworkOrder.find({
+      buyerType: partyType,
+      buyer: pid,
+      status: { $in: ["PLACED", "ACCEPTED", "PARTIALLY_FULFILLED"] },
+      ...(opts.excludeOrder ? { _id: { $ne: new mongoose.Types.ObjectId(String(opts.excludeOrder)) } } : {}),
+    })
+      .select("lines")
+      .lean(),
+  ]);
   const ledgerBalance = entries.reduce((s, e) => s + (e.debit || 0) - (e.credit || 0), 0);
   const overdue = overdueAmount(entries as any, party.creditDays);
-  const orders = await NetworkOrder.find({
-    buyerType: partyType,
-    buyer: pid,
-    status: { $in: ["PLACED", "ACCEPTED", "PARTIALLY_FULFILLED"] },
-    ...(opts.excludeOrder ? { _id: { $ne: new mongoose.Types.ObjectId(String(opts.excludeOrder)) } } : {}),
-  }).lean();
   const openOrders = orders.reduce(
     (s: number, o: any) =>
       s +

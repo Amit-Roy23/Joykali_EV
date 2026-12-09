@@ -36,18 +36,32 @@ export async function recalculateIncentivesForPeriod(
 ): Promise<void> {
   const { period, start: periodStart, end: periodEnd } = periodOf(date);
 
-  const activeSchemes = await IncentiveScheme.find({
-    status: { $in: ["ACTIVE", "EXPIRED"] },
-    validFrom: { $lte: periodEnd },
-    validTo: { $gte: periodStart },
-  }).lean();
-
-  const monthSales = await Sale.find({
-    saleDate: { $gte: periodStart, $lte: periodEnd },
-    status: "DELIVERED",
-  })
-    .populate("vehicle")
-    .lean();
+  // Everything the calculation reads is loaded at once, for all the employees together
+  // (one network wait instead of several per person).
+  const ids = employeeIds.filter(Boolean).map((e) => new mongoose.Types.ObjectId(String(e)));
+  const [activeSchemes, monthSales, dealersHired, distsHired, targets, planLines, employees, ledgers] = await Promise.all([
+    IncentiveScheme.find({
+      status: { $in: ["ACTIVE", "EXPIRED"] },
+      validFrom: { $lte: periodEnd },
+      validTo: { $gte: periodStart },
+    }).lean(),
+    Sale.find({
+      saleDate: { $gte: periodStart, $lte: periodEnd },
+      status: "DELIVERED",
+    })
+      .select("saleCode saleDate soldBy asmAtSale vehicle dealer priceBreakdown.exShowroom totalAmount status")
+      .populate("vehicle", "model")
+      .lean(),
+    Dealer.find({ recruitedBy: { $in: ids }, status: "ACTIVE", onboardingDate: { $gte: periodStart, $lte: periodEnd } }).select("recruitedBy tier dealerCode").lean(),
+    Distributor.find({ recruitedBy: { $in: ids }, status: "ACTIVE", onboardingDate: { $gte: periodStart, $lte: periodEnd } }).select("recruitedBy distributorCode").lean(),
+    EmployeeTarget.find({ employee: { $in: ids }, period }).lean(),
+    // Joykali payout structure (activation benefit + target incentive) for ASMs / FSEs.
+    planIncentiveLines(employeeIds.filter(Boolean), period),
+    User.find({ _id: { $in: ids } }).select("employeeCode name role reportsTo").lean(),
+    IncentiveLedger.find({ employee: { $in: ids }, period }).select("employee isLocked").lean(),
+  ]);
+  const employeeOf = new Map((employees as any[]).map((e) => [String(e._id), e]));
+  const lockedFor = new Set((ledgers as any[]).filter((l) => l.isLocked).map((l) => String(l.employee)));
 
   const formattedSales = monthSales.map((s: any) => ({
     _id: String(s._id),
@@ -63,12 +77,6 @@ export async function recalculateIncentivesForPeriod(
   }));
 
   // Monthly facts for the recruitment and target-commission rules.
-  const ids = employeeIds.filter(Boolean).map((e) => new mongoose.Types.ObjectId(String(e)));
-  const [dealersHired, distsHired, targets] = await Promise.all([
-    Dealer.find({ recruitedBy: { $in: ids }, status: "ACTIVE", onboardingDate: { $gte: periodStart, $lte: periodEnd } }).select("recruitedBy tier dealerCode").lean(),
-    Distributor.find({ recruitedBy: { $in: ids }, status: "ACTIVE", onboardingDate: { $gte: periodStart, $lte: periodEnd } }).select("recruitedBy distributorCode").lean(),
-    EmployeeTarget.find({ employee: { $in: ids }, period }).lean(),
-  ]);
   const recruitsOf = (id: string) => {
     const mine = (dealersHired as any[]).filter((d) => String(d.recruitedBy) === id);
     const dists = (distsHired as any[]).filter((d) => String(d.recruitedBy) === id);
@@ -85,19 +93,12 @@ export async function recalculateIncentivesForPeriod(
   };
 
   const updated: mongoose.Types.ObjectId[] = [];
-  // Joykali payout structure (activation benefit + target incentive) for ASMs / FSEs.
-  const planLines = await planIncentiveLines(employeeIds.filter(Boolean), period);
+  const writes: Array<Promise<unknown>> = [];
 
-  for (const empId of employeeIds) {
-    if (!empId) continue;
-    const employee = await User.findById(empId).lean();
+  for (const empId of [...new Set(employeeIds.filter(Boolean).map(String))]) {
+    const employee: any = employeeOf.get(empId);
     if (!employee) continue;
-
-    const existingLedger = await IncentiveLedger.findOne({
-      employee: employee._id,
-      period,
-    }).lean();
-    if (existingLedger?.isLocked) continue;
+    if (lockedFor.has(empId)) continue;
 
     const output = computeIncentives(
       {
@@ -136,7 +137,8 @@ export async function recalculateIncentivesForPeriod(
     breakdownItems.push(...fromPlan);
     const planTotal = fromPlan.reduce((t: number, l: any) => t + l.earnedAmount, 0);
 
-    await IncentiveLedger.findOneAndUpdate(
+    // each person's ledger is a separate document: save them all together
+    writes.push(IncentiveLedger.findOneAndUpdate(
       { employee: employee._id, period },
       {
         employee: employee._id,
@@ -148,9 +150,10 @@ export async function recalculateIncentivesForPeriod(
         calculatedAt: new Date(),
       },
       { upsert: true, new: true }
-    );
+    ).exec());
     updated.push(employee._id as mongoose.Types.ObjectId);
   }
+  await Promise.all(writes);
 
   if (options.syncPayroll !== false && updated.length > 0) {
     await syncOpenPayrollIncentives(period, updated);
@@ -198,11 +201,12 @@ export async function syncOpenPayrollIncentives(
     employee: { $in: employeeIds },
   });
 
+  const ledgerOf = new Map(
+    ((await IncentiveLedger.find({ employee: { $in: entries.map((e) => e.employee) }, period }).lean()) as any[]).map((l) => [String(l.employee), l]),
+  );
+  const saves: Array<Promise<unknown>> = [];
   for (const entry of entries) {
-    const ledger = await IncentiveLedger.findOne({
-      employee: entry.employee,
-      period,
-    }).lean();
+    const ledger: any = ledgerOf.get(String(entry.employee));
     await ensureSnapshotSetup(entry);
     const calc = runPayslip(entry.salaryStructureSnapshot, {
       workingDays: entry.workingDays,
@@ -218,8 +222,9 @@ export async function syncOpenPayrollIncentives(
       advanceRecovery: entry.deductions?.advanceRecovery || 0,
     });
     applyCalc(entry, calc);
-    await entry.save();
+    saves.push(entry.save());
   }
+  await Promise.all(saves);
 
   const all = await PayrollEntry.find({ payrollRun: run._id }).lean();
   run.totals = {

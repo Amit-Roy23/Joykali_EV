@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { creditSummary } from "@/services/creditService";
+import { creditSummaries } from "@/services/creditService";
 import { requestCreditChange } from "@/services/orderService";
 import { connectToDatabase } from "@/lib/db";
 import { Dealer } from "@/models/Dealer";
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     // Attach live counts: vehicles in stock and vehicles sold through dealer
     const dealerIds = dealers.map((d: any) => d._id);
 
-    const stockCounts = await Vehicle.aggregate([
+    const [credits, stockCounts, soldCounts] = await Promise.all([creditSummaries("DEALER", dealers), Vehicle.aggregate([
       {
         $match: {
           currentLocationDealer: { $in: dealerIds },
@@ -61,9 +61,7 @@ export async function GET(req: NextRequest) {
           count: { $sum: 1 },
         },
       },
-    ]);
-
-    const soldCounts = await Sale.aggregate([
+    ]), Sale.aggregate([
       {
         $match: {
           dealer: { $in: dealerIds },
@@ -76,7 +74,7 @@ export async function GET(req: NextRequest) {
           count: { $sum: 1 },
         },
       },
-    ]);
+    ])]);
 
     const stockMap = new Map(stockCounts.map((s: any) => [String(s._id), s.count]));
     const soldMap = new Map(soldCounts.map((s: any) => [String(s._id), s.count]));
@@ -86,7 +84,7 @@ export async function GET(req: NextRequest) {
         ...d,
         stockCount: stockMap.get(String(d._id)) || 0,
         soldCount: soldMap.get(String(d._id)) || 0,
-        credit: await creditSummary("DEALER", d._id).catch(() => null),
+        credit: credits.get(String(d._id)) ?? null,
       }))
     );
 

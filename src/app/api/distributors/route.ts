@@ -12,7 +12,7 @@ import { hashPassword } from "@/lib/auth";
 import { partyScope } from "@/lib/partyAccess";
 import { rupeesToPaise } from "@/lib/money";
 import { logAudit } from "@/lib/audit";
-import { creditSummary } from "@/services/creditService";
+import { creditSummaries } from "@/services/creditService";
 
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
@@ -26,11 +26,14 @@ export async function GET(req: NextRequest) {
     const filter: Record<string, any> = scope ? { _id: { $in: scope.DISTRIBUTOR } } : {};
     if (q) filter.$or = ["name", "distributorCode", "city", "ownerName"].map((f) => ({ [f]: { $regex: q, $options: "i" } }));
     const list = await Distributor.find(filter).populate("assignedASM", "name employeeCode").sort({ name: 1 }).lean();
-    const pending = await CreditLimitChange.find({ partyType: "DISTRIBUTOR", status: "PENDING" }).select("party toLimit").lean();
+    const [pending, credits] = await Promise.all([
+      CreditLimitChange.find({ partyType: "DISTRIBUTOR", status: "PENDING" }).select("party toLimit").lean(),
+      creditSummaries("DISTRIBUTOR", list),
+    ]);
     const withCredit = await Promise.all(
       list.map(async (d: any) => ({
         ...d,
-        credit: await creditSummary("DISTRIBUTOR", d._id).catch(() => null),
+        credit: credits.get(String(d._id)) ?? null,
         pendingCredit: pending.find((p) => String(p.party) === String(d._id)) || null,
       }))
     );

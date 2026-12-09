@@ -1,6 +1,7 @@
 import { JWTPayload, Permission } from "@/types";
 import { MoneyAccount } from "@/models/Accounts";
 import { getPermissionsForRole, hasPermission } from "./rbac";
+import { forget, memo } from "./memo";
 
 /**
  * Person-level grants on top of the role matrix.
@@ -11,7 +12,12 @@ export const CASHIER_GRANTS: Permission[] = ["accounts.view", "accounts.manage",
 
 export async function holdsCash(userId: string) {
   if (!userId) return false;
-  return !!(await MoneyAccount.exists({ custodian: userId, kind: "CASH", status: "ACTIVE" }));
+  return memo(`cash:${userId}`, 20_000, async () => !!(await MoneyAccount.exists({ custodian: userId, kind: "CASH", status: "ACTIVE" })));
+}
+
+/** Call after a cash box changes hands. */
+export function forgetCashHolders() {
+  forget("cash:");
 }
 
 export async function grantedPermissions(userId: string): Promise<Permission[]> {

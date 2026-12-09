@@ -15,7 +15,8 @@ import { periodFor } from "@/lib/period";
 import { withTransaction } from "@/lib/db";
 import { JWTPayload, EMPLOYEE_ROLES } from "@/types";
 import { rupeesToPaise } from "@/lib/money";
-import { hrPayrollInputs, settleHrOnPayrollLock } from "./hrMoneyService";
+import { hrClaimsFor, hrLoansFor, hrPayrollInputs, settleHrOnPayrollLock } from "./hrMoneyService";
+import { hrSettings, monthAttendanceMany } from "./hrService";
 import mongoose from "mongoose";
 
 export async function generateDraftPayrollRun(
@@ -84,28 +85,43 @@ export async function generateDraftPayrollRun(
     let totalDeductionsPaise = 0;
     let totalNetPaise = 0;
 
-    for (const emp of employees) {
-      // Find salary structure
-      // The approved structure in force for this month (effective-dated, so
-      // re-running an old month uses the salary that applied then).
-      const salaryStruct = await SalaryStructure.findOne({
-        employee: emp._id,
-        status: { $in: ["APPROVED", "SUPERSEDED", null] },
-        effectiveFrom: { $lte: periodEnd },
-      })
-        .session(session ?? null)
-        .sort({ effectiveFrom: -1, createdAt: -1 })
-        .lean();
+    // Everything the loop reads is loaded up front, once for all employees: one query per
+    // collection instead of several per person (each is a network round trip to the database).
+    const empIds = employees.map((e: any) => e._id);
+    const structs: any[] = await SalaryStructure.find({
+      employee: { $in: empIds },
+      status: { $in: ["APPROVED", "SUPERSEDED", null] },
+      effectiveFrom: { $lte: periodEnd },
+    })
+      .session(session ?? null)
+      .sort({ effectiveFrom: -1, createdAt: -1 })
+      .lean();
+    // The approved structure in force for this month (effective-dated, so
+    // re-running an old month uses the salary that applied then): the first per employee.
+    const structOf = new Map<string, any>();
+    for (const st of structs) if (!structOf.has(String(st.employee))) structOf.set(String(st.employee), st);
+    const ledgerOf = new Map<string, any>(
+      ((await IncentiveLedger.find({ employee: { $in: empIds }, period }).session(session ?? null).lean()) as any[]).map((l) => [String(l.employee), l]),
+    );
+    const entryOf = new Map<string, any>(
+      ((await PayrollEntry.find({ payrollRun: payrollRun._id, employee: { $in: empIds } }).session(session ?? null)) as any[]).map((x) => [String(x.employee), x]),
+    );
+    const [attList, hrCfg, allClaims, allLoans] = await Promise.all([
+      monthAttendanceMany(empIds, period),
+      hrSettings(),
+      hrClaimsFor(empIds, period),
+      hrLoansFor(empIds, period),
+    ]);
+    const mineOf = (list: any[], id: any) => list.filter((x) => String(x.employee) === String(id));
+    const attOf = new Map(attList.map((a) => [String((a.employee as any)._id), a]));
+    const planOf = new Map<string, Awaited<ReturnType<typeof planFor>>>();
 
+    for (const emp of employees) {
+      const salaryStruct = structOf.get(String(emp._id));
       if (!salaryStruct) continue;
 
-      // Find incentive ledger for this period
-      const ledger = await IncentiveLedger.findOne({
-        employee: emp._id,
-        period,
-      })
-        .session(session ?? null)
-        .lean();
+      // Incentive ledger for this period
+      const ledger = ledgerOf.get(String(emp._id));
 
       const incentiveEarned = ledger ? ledger.totalEarned : 0;
       const incentiveBreakdown = (ledger?.breakdown || []).map((b: any) => ({
@@ -115,15 +131,12 @@ export async function generateDraftPayrollRun(
       }));
 
       // Check existing entry to retain manual adjustments if regenerating
-      const existingEntry = await PayrollEntry.findOne({
-        payrollRun: payrollRun._id,
-        employee: emp._id,
-      }).session(session ?? null);
+      const existingEntry = entryOf.get(String(emp._id));
 
       const workingDays = existingEntry?.workingDays || daysInMonth;
       // HR feeds: attendance loss of pay, approved overtime, approved claims, loan / advance EMIs.
       const earningsFull = monthLines(salaryStruct, setup);
-      const hr = await hrPayrollInputs(emp, period, legacyFields(earningsFull), emp.role);
+      const hr = await hrPayrollInputs(emp, period, legacyFields(earningsFull), emp.role, { att: attOf.get(String(emp._id)), cfg: hrCfg, claims: mineOf(allClaims, emp._id), loans: mineOf(allLoans, emp._id) });
       const manualLop = existingEntry?.hrAuto?.lopFromAttendance ? 0 : existingEntry?.lopDays || 0;
       const lopDays = hr.lopDays != null ? hr.lopDays : manualLop;
       const manualAdjustments = (existingEntry?.adjustments || []).filter((a: any) => !a.auto);
@@ -133,7 +146,8 @@ export async function generateDraftPayrollRun(
         ...hr.claims.map((c) => ({ amount: c.amount, reason: `Reimbursement ${c.code}`, addedBy: systemUser, addedAt: new Date(), auto: true })),
       ];
       // Travel allowance from the payout structure (cut for unpaid days; not ESI wages).
-      const plan = await planFor(emp.role, period);
+      if (!planOf.has(emp.role)) planOf.set(emp.role, await planFor(emp.role, period));
+      const plan = planOf.get(emp.role);
       if (plan && plan.ta > 0) {
         const ta = taForMonth(plan.ta, workingDays, lopDays);
         if (ta > 0) autoAdjustments.push({ amount: ta, reason: "Travel allowance (TA)", addedBy: systemUser, addedAt: new Date(), auto: true, wage: false } as any);

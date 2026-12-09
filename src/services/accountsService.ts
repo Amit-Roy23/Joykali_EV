@@ -1,4 +1,5 @@
 import { userCan } from "@/lib/grants";
+import { forget, memo } from "@/lib/memo";
 import mongoose from "mongoose";
 import { JWTPayload } from "@/types";
 import { MoneyAccount, IMoneyAccount, Expense, Voucher, Budget, PaymentStamp } from "@/models/Accounts";
@@ -57,7 +58,9 @@ export async function accountsSettings() {
 
 /** Cash in hand and a main bank account exist from the start of the current financial year. */
 export async function ensureAccounts() {
-  if (await MoneyAccount.exists({})) return;
+  // once accounts exist they always do (setup clears this cache when it erases data)
+  if (await memo("acct:exists", 600_000, async () => !!(await MoneyAccount.exists({})))) return;
+  forget("acct:exists");
   const from = fyOf(today()).from;
   try {
     await MoneyAccount.create([
@@ -187,14 +190,14 @@ export async function moneyLines(to: string = today()): Promise<MoneyLine[]> {
 
   const [sales, receipts, deposits, purchases, expenses, vouchers, runs, advances, exits, partsSales] = await Promise.all([
     Sale.find({ status: { $ne: "CANCELLED" }, "payments.0": { $exists: true } }).select("saleCode customer.name payments").lean(),
-    LedgerEntry.find({ type: "PAYMENT", book: null, date: { $lte: end } }).lean(),
-    SecurityDeposit.find({ type: { $in: ["RECEIVED", "REFUNDED"] }, mode: { $ne: "LEDGER" }, date: { $lte: end } }).lean(),
+    LedgerEntry.find({ type: "PAYMENT", book: null, date: { $lte: end } }).select("date account paymentMode credit partyType party reference narration").lean(),
+    SecurityDeposit.find({ type: { $in: ["RECEIVED", "REFUNDED"] }, mode: { $ne: "LEDGER" }, date: { $lte: end } }).select("type date mode amount reference partyType party narration").lean(),
     Purchase.find({ "payments.0": { $exists: true } }).populate("supplier", "name").select("purchaseCode invoiceNumber supplier payments").lean(),
-    Expense.find({ status: "PAID", "payment.date": { $lte: to } }).lean(),
-    Voucher.find({ status: "POSTED", date: { $lte: to } }).lean(),
-    PayrollRun.find({ "payment.date": { $lte: to } }).lean(),
-    AdvanceLoan.find({ "disbursement.date": { $lte: to } }).lean(),
-    Resignation.find({ "payment.date": { $lte: to } }).lean(),
+    Expense.find({ status: "PAID", "payment.date": { $lte: to } }).select("payment total category code vendor description updatedAt").lean(),
+    Voucher.find({ status: "POSTED", date: { $lte: to } }).select("type date createdAt account toAccount amount code narration head reference").lean(),
+    PayrollRun.find({ "payment.date": { $lte: to } }).select("payment updatedAt totals runCode").lean(),
+    AdvanceLoan.find({ "disbursement.date": { $lte: to } }).select("disbursement updatedAt amount kind code employeeName reason").lean(),
+    Resignation.find({ "payment.date": { $lte: to } }).select("payment updatedAt settlement.net acceptedLwd employeeName").lean(),
     PartsSale.find({ status: { $ne: "CANCELLED" }, "payments.0": { $exists: true } }).select("saleCode customer.name payments").lean(),
   ]);
   const partyNames = await partyNameMap([...receipts, ...deposits] as any[]);

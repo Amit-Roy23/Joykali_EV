@@ -2,13 +2,20 @@ import { timingSafeEqual, createHash } from "crypto";
 import { connectToDatabase } from "./db";
 import { Setting } from "@/models/Setting";
 import { SystemState } from "@/models/SystemState";
+import { forget } from "./memo";
 
 /**
  * First-run state. The handover flow: the owner adds SETUP_KEY in Vercel → the site sends everyone to
  * /setup until it is completed once → demo data can be erased, the company and the Admin are set →
  * the setup page closes for good (Setting.setupCompletedAt) and every older session is ended.
  */
-let cache: { at: number; completed: boolean; sessionsValidAfter: number } | null = null;
+type SetupCache = { at: number; completed: boolean; sessionsValidAfter: number };
+declare global {
+  // eslint-disable-next-line no-var
+  var __jkSetup: { v: SetupCache | null } | undefined;
+}
+// Shared by every route of this server process (each route bundle has its own copy of this module).
+const holder = (globalThis.__jkSetup ||= { v: null });
 
 export function setupKeyConfigured() {
   return (process.env.SETUP_KEY || "").trim().length >= 12;
@@ -24,10 +31,10 @@ export function setupKeyMatches(input: unknown) {
 }
 
 export async function setupState(fresh = false) {
-  // Cached only once setup is done (the state no longer changes then). Before that every
-  // request reads it fresh — each route has its own copy of this module, so a cache cleared
-  // in the setup route would not reach the others.
-  if (!fresh && cache?.completed && Date.now() - cache.at < 30_000) return cache;
+  // Read on every request (it guards each session), so it is kept in memory: 60 s once setup is
+  // done (it no longer changes then), 5 s before that. The setup route reads it fresh and clears it.
+  const cache = holder.v;
+  if (!fresh && cache && Date.now() - cache.at < (cache.completed ? 60_000 : 5_000)) return cache;
   await connectToDatabase();
   // The setup record lives in a collection the erase never touches; older systems kept it on Setting.
   const [st, s]: any[] = await Promise.all([
@@ -43,8 +50,8 @@ export async function setupState(fresh = false) {
   const done = marked && hasAdmin;
   if (done) await dropDuplicateSettings();
   const after = st?.sessionsValidAfter || s?.sessionsValidAfter;
-  cache = { at: Date.now(), completed: done, sessionsValidAfter: after ? new Date(after).getTime() : 0 };
-  return cache;
+  holder.v = { at: Date.now(), completed: done, sessionsValidAfter: after ? new Date(after).getTime() : 0 };
+  return holder.v;
 }
 
 /**
@@ -63,7 +70,9 @@ async function dropDuplicateSettings() {
 }
 
 export function clearSetupCache() {
-  cache = null;
+  holder.v = null;
+  // setup rewrites the role matrix, cash boxes and logins: drop every cached value
+  forget("");
 }
 
 /** The site must go through /setup first: a key is configured and setup has not been done. */

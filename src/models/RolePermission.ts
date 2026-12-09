@@ -1,3 +1,4 @@
+import { forgetOnWrite } from "@/lib/memo";
 import mongoose, { Schema, Document, Model } from "mongoose";
 import { Permission, UserRole } from "@/types";
 
@@ -26,6 +27,9 @@ const RolePermissionSchema = new Schema<IRolePermission>(
   },
   { timestamps: true }
 );
+
+// the role matrix is cached for every request (lib/rbac): drop it when it changes
+forgetOnWrite(RolePermissionSchema, "rbac:");
 
 export const RolePermission: Model<IRolePermission> =
   mongoose.models.RolePermission ||

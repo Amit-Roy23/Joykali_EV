@@ -137,6 +137,24 @@ not the demo password.
   *Settings → Audit log → Screen errors (from phones)*.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
 
+## Speed — keep the database next to the server
+
+Every screen asks the database several questions, and each question travels from the Vercel server to
+MongoDB Atlas and back. The app now asks far fewer of them (attendance, dealer, approvals, dashboard
+and payroll screens load everything in one go instead of one person / dealer at a time; permissions
+are kept in memory for a few seconds), but the distance still decides how fast it feels:
+
+- Open **`https://www.joykaliev.online/api/health`**. `database_roundtrip_ms` should be **under 10**.
+  `server_region` shows where Vercel runs (`bom1` = Mumbai).
+- If it is much higher (40–250 ms), the Atlas cluster is in another region. Fix: create a new Atlas
+  cluster in **AWS Mumbai (ap-south-1)**, copy the data across (Atlas → *Migrate* / `mongodump` +
+  `mongorestore`), and change `MONGODB_URI` in Vercel. (Or move Vercel's region to match the cluster:
+  `regions` in `vercel.json`.)
+- The free Atlas tier (M0) is shared and throttled; a paid tier (M10 or above) is steadier and
+  includes backups.
+- A change to a role's permissions takes effect at once on the server that saved it and within
+  20 seconds everywhere else.
+
 ## If something goes wrong
 
 - *"Setup is not switched on"* — `SETUP_KEY` missing or under 12 characters; add it and redeploy.

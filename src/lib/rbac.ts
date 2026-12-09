@@ -1,4 +1,5 @@
 import { Permission, UserRole, ROLE_HIERARCHY, JWTPayload, isPartnerRole } from "@/types";
+import { forget, memo } from "./memo";
 import { RolePermission } from "@/models/RolePermission";
 import { User } from "@/models/User";
 import mongoose from "mongoose";
@@ -178,10 +179,23 @@ export const ALL_PERMISSIONS: Permission[] = uniq(Object.values(DEFAULT_ROLE_PER
  * Permissions for a role: the stored matrix plus any default permission
  * introduced after that matrix was saved.
  */
+/** How long a role-permission change can take to reach other warm servers. */
+export const PERMISSION_CACHE_MS = 20_000;
+
+/** Call after saving the role matrix. */
+export function forgetPermissions() {
+  forget("rbac:");
+}
+
 export async function getPermissionsForRole(role: UserRole): Promise<Permission[]> {
   const defaults = DEFAULT_ROLE_PERMISSIONS[role] || [];
   try {
-    const stored: any = await RolePermission.findOne({ role }).lean();
+    // The whole matrix is one small collection: read it once, reuse it for a few seconds.
+    const matrix = await memo("rbac:matrix", PERMISSION_CACHE_MS, async () => {
+      const all: any[] = await RolePermission.find().lean();
+      return new Map(all.map((r) => [String(r.role), r]));
+    });
+    const stored: any = matrix.get(role);
     if (stored && Array.isArray(stored.permissions)) {
       const known = new Set<string>(stored.knownPermissions?.length ? stored.knownPermissions : LEGACY_PERMISSIONS);
       const added = defaults.filter((p) => !known.has(p));

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ALL_PERMISSIONS, getPermissionsForRole } from "@/lib/rbac";
+import { ALL_PERMISSIONS, forgetPermissions, getPermissionsForRole } from "@/lib/rbac";
 import { connectToDatabase } from "@/lib/db";
 import { RolePermission } from "@/models/RolePermission";
 import {
@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     // Effective permissions: stored matrix + any newer default permission.
+    forgetPermissions(); // the settings screen always shows what is saved
     const roleMap: Record<string, Permission[]> = {};
     for (const role of ALL_ROLES) roleMap[role] = await getPermissionsForRole(role as UserRole);
 
@@ -54,6 +55,7 @@ export async function PUT(req: NextRequest) {
       },
       { upsert: true, new: true }
     );
+    forgetPermissions();
 
     await logAudit({
       user: auth.user,
