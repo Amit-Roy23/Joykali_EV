@@ -118,7 +118,7 @@ export const PurchaseLineItemSchema = z.object({
         motorNumber: z.string().optional().default(""),
         batteryNumber: z.string().optional().default(""),
         chargerNumber: z.string().optional(),
-        color: z.string().min(2, "Color is required"),
+        color: z.string().optional().default(""),
       })
     )
     .optional(),

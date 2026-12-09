@@ -342,8 +342,8 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
     if (m && !cost) setCost(String((m.purchasePrice || 0) / 100 || ""));
   };
   const set = (i: number, k: string, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: k === "color" ? v : v.toUpperCase() } : r)));
-  // numbers are optional: a row counts once anything (even just the colour) is typed in it
-  const filled = rows.filter((r) => r.chassisNumber.trim() || r.motorNumber.trim() || r.batteryNumber.trim() || r.color.trim());
+  // every field is optional: each row is one vehicle, even if nothing is typed in it
+  const filled = rows;
 
   const save = async () => {
     setBusy(true);
@@ -394,7 +394,7 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
             <Input placeholder="Motor no. (optional)" value={r.motorNumber} onChange={(e) => set(i, "motorNumber", e.target.value)} />
             <Input placeholder="Battery no. (optional)" value={r.batteryNumber} onChange={(e) => set(i, "batteryNumber", e.target.value)} />
             <Input placeholder="Charger no. (optional)" value={r.chargerNumber} onChange={(e) => set(i, "chargerNumber", e.target.value)} />
-            <Input placeholder="Colour" value={r.color} onChange={(e) => set(i, "color", e.target.value)} />
+            <Input placeholder="Colour (optional)" value={r.color} onChange={(e) => set(i, "color", e.target.value)} />
             <Button variant="outline" size="sm" className="h-10" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [blankVehicle()])} aria-label="Remove row">
               <Trash2 className="h-4 w-4" />
             </Button>

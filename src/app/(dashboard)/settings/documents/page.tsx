@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, Clock, FileUp, FolderLock, History, Loader2, Trash2 } from "lucide-react";
+import { FileUp, FolderLock, History, Loader2, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { api, dt, Notice } from "@/components/workflow";
 import { ACCEPT, shrinkImage } from "@/components/employeeDocs";
-import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE, PaperTiles } from "@/components/docTypes";
 import Link from "next/link";
 
 const NUMBER_HINT: Record<string, string> = { PAN: "ABCDE1234F", GST: "19ABCDE1234F1Z5", UDYAM: "UDYAM-WB-10-0012345" };
@@ -70,28 +70,27 @@ export default function CompanyDocumentsPage() {
         <StatCard label="Expired / expiring" value={d.expiring} sub="within 30 days" tone={d.expiring ? "amber" : "slate"} />
         <StatCard label="Older copies" value={d.history.length} sub="kept as history" tone="slate" />
       </div>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" id="cd-key">
-        {d.key.map((k: any) => {
-          const Icon = k.status === "OK" ? CheckCircle2 : k.status === "MISSING" ? CircleAlert : Clock;
-          const tone = k.status === "OK" ? "text-emerald-600" : k.status === "MISSING" ? "text-rose-600" : "text-amber-600";
-          return (
-            <button
-              key={k.docType}
-              data-key={k.docType}
-              data-status={k.status}
-              disabled={!d.canManage}
-              onClick={() => setUp(k.docType)}
-              className={cn("flex items-center gap-2 rounded-xl border bg-white px-3 py-2.5 text-left text-sm", k.status === "MISSING" ? "border-rose-200" : "border-slate-200", d.canManage && "hover:border-brand-300")}
-            >
-              <Icon className={cn("h-5 w-5 shrink-0", tone)} />
-              <span>
-                <span className="block font-semibold">{k.label}</span>
-                <span className={cn("text-[11px]", tone)}>{k.status === "OK" ? "on file" : k.status === "MISSING" ? (d.canManage ? "missing — tap to upload" : "missing") : k.status === "EXPIRED" ? "expired — upload the renewed one" : "expires soon"}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <PaperTiles
+        id="cd-key"
+        disabled={!d.canManage}
+        onPick={(code) => setUp(code)}
+        items={d.types
+          .filter((t: any) => t.active !== false && t.type !== "OTHER")
+          .map((t: any) => {
+            const key = d.key.find((k: any) => k.docType === t.type);
+            const copies = d.current.filter((x: any) => x.docType === t.type);
+            const status = key
+              ? key.status
+              : !copies.length
+              ? "NONE"
+              : copies.some((x: any) => x.expiry?.state === "EXPIRED")
+              ? "EXPIRED"
+              : copies.some((x: any) => x.expiry?.state === "EXPIRING")
+              ? "EXPIRING"
+              : "OK";
+            return { code: t.type, label: t.label, required: !!key || t.required, status, count: copies.length };
+          })}
+      />
       <Card className="overflow-hidden">
         <ul className="divide-y divide-slate-100 text-sm" id="cd-list">
           {d.current.length === 0 && <li className="px-5 py-6 text-center text-slate-500">No company documents yet.</li>}
