@@ -102,7 +102,7 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
     let gstAmountPaise = 0;
     const formattedLineItems = [];
 
-    // Chassis / motor / battery numbers are optional. Those typed in must be valid and unique.
+    // Chassis / motor / battery numbers and the colour are optional. Those typed in must be valid and unique.
     const allChassis: string[] = [];
     for (const item of input.lineItems) {
       if ((item.kind || "VEHICLE") === "VEHICLE" && item.vehicles) {
@@ -115,7 +115,6 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
             throw new PurchaseError(`Duplicate chassis number in input: ${upper}`);
           }
           allChassis.push(upper);
-          if (!String(v.color || "").trim()) throw new PurchaseError(`Chassis ${upper}: enter the colour`);
         }
       }
     }

@@ -368,10 +368,9 @@ export async function updateVehicleDetails(user: JWTPayload, id: string, input: 
     if (sold && !blank(v.batteryNumber)) throw new RecordError("A sold vehicle's battery number cannot be changed", 409);
     v.batteryNumber = t(input.batteryNumber).toUpperCase();
   }
-  if (input.color !== undefined && t(input.color) !== v.color) {
+  if (input.color !== undefined && (t(input.color) || "Not stated") !== v.color) {
     if (sold) throw new RecordError("A sold vehicle's colour cannot be changed", 409);
-    if (!t(input.color)) throw new RecordError("Enter the colour");
-    v.color = t(input.color);
+    v.color = t(input.color) || "Not stated";
   }
   if (!input.reason || t(input.reason).length < 3) throw new RecordError("Say why it is being corrected");
   await v.save();

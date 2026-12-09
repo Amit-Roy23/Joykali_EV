@@ -129,6 +129,9 @@ not the demo password.
   sold. Type the real number later on the vehicle's page (*Correct details*). After the sale, numbers
   that were never recorded can still be filled in; a number already on the invoice cannot be changed.
   Invoices print "Not recorded" instead of the tag.
+- **The colour is optional too** — nothing on a vehicle row is mandatory. A blank colour is saved as
+  "Not stated" and can be corrected later (until the vehicle is sold). In opening stock every row is
+  one vehicle, even a completely blank one.
 - **Every document type has its own tile** on Company Documents, a dealer's / distributor's KYC box and
   an employee's papers — required ones first (red while missing), the rest "not uploaded — tap to
   upload", and any type added under *Settings → Document types* appears there at once. Tap a tile to

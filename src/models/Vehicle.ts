@@ -39,7 +39,7 @@ const VehicleSchema = new Schema<IVehicle>(
     motorNumber: { type: String, default: "", uppercase: true, trim: true },
     batteryNumber: { type: String, default: "", uppercase: true, trim: true },
     chargerNumber: { type: String, uppercase: true, trim: true },
-    color: { type: String, required: true, trim: true },
+    color: { type: String, default: "Not stated", trim: true },
     model: { type: Schema.Types.ObjectId, ref: "VehicleModel", required: true, index: true },
     status: {
       type: String,

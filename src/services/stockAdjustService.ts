@@ -174,15 +174,14 @@ export async function openingVehicles(user: JWTPayload, input: { warehouseId?: s
       chargerNumber: String(v?.chargerNumber || "").trim().toUpperCase() || undefined,
       color: String(v?.color || "").trim(),
     }))
-    // a row counts when anything is typed in it (numbers are optional; the colour is enough)
-    .filter((v) => v.chassisNumber || v.motorNumber || v.batteryNumber || v.color);
+    // every field is optional: each row sent is one vehicle (a blank chassis gets a TBA tag)
+    .map((v) => ({ ...v, color: v.color || "Not stated" }));
   if (!list.length) throw new AdjustError("Add at least one vehicle");
   if (list.length > 500) throw new AdjustError("Up to 500 vehicles at a time");
   list.forEach((v, i) => {
     const n = `Row ${i + 1}`;
     if (v.chassisNumber && /^TBA-/.test(v.chassisNumber)) throw new AdjustError(`${n}: leave the chassis blank instead of typing a TBA tag`);
     if (v.chassisNumber && !/^[A-Z0-9-]{5,25}$/.test(v.chassisNumber)) throw new AdjustError(`${n}: chassis number must be 5–25 letters / numbers`);
-    if (!v.color) throw new AdjustError(`${n}: enter the colour`);
   });
   const ch = list.map((v) => v.chassisNumber).filter(Boolean);
   const dup = ch.find((c, i) => ch.indexOf(c) !== i);
