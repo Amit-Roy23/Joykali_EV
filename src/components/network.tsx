@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, dt, Notice, rupees } from "@/components/workflow";
 import { RecruiterSelect } from "@/components/recruiterSelect";
 import { shrinkImage } from "@/components/employeeDocs";
-import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE, PaperTiles } from "@/components/docTypes";
 
 export type PartyType = "DEALER" | "DISTRIBUTOR";
 
@@ -143,23 +143,30 @@ export function KycPanel({ partyType, partyId, canUpload = true }: { partyType: 
           </Button>
         )}
       </CardHeader>
-      {data?.recommended && (
-        <div className="flex flex-wrap gap-1.5 px-5 pb-3" id="kyc-recommended">
-          {data.recommended.map((r: any) => (
-            <button
-              key={r.docType}
-              data-doc={r.docType}
-              data-status={r.status}
-              disabled={!canUpload}
-              onClick={() => (setForm({ docType: r.docType, number: "", validTill: "", title: "" }), setOpen(true))}
-              className={cn(
-                "rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset",
-                r.status === "VERIFIED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : r.status === "MISSING" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-amber-50 text-amber-800 ring-amber-200"
-              )}
-            >
-              {r.label || DOC_LABEL[r.docType]}: {r.status === "MISSING" ? "missing" : r.status.toLowerCase()}
-            </button>
-          ))}
+      {data?.types && (
+        <div className="px-5 pb-3">
+          <PaperTiles
+            id="kyc-recommended"
+            disabled={!canUpload}
+            onPick={(code) => (setForm({ docType: code, number: "", validTill: "", title: "" }), setOpen(true))}
+            items={data.types
+              .filter((t: any) => t.active !== false && t.type !== "OTHER")
+              .map((t: any) => {
+                const rec = (data.recommended || []).find((r: any) => r.docType === t.type);
+                const copies = data.docs.filter((x: any) => x.docType === t.type);
+                const latest: any = copies[0];
+                const status = rec
+                  ? rec.status
+                  : !copies.length
+                  ? "NONE"
+                  : copies.some((x: any) => x.status === "VERIFIED")
+                  ? "VERIFIED"
+                  : latest.status === "REJECTED"
+                  ? "REJECTED"
+                  : "PENDING";
+                return { code: t.type, label: t.label, required: !!rec || t.required, status, count: copies.length };
+              })}
+          />
         </div>
       )}
       {error && <Notice className="mx-5 mb-4">{error}</Notice>}

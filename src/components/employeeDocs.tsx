@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, CheckCircle2, CircleAlert, Clock, FileUp, History, Loader2, Trash2 } from "lucide-react";
+import { BadgeCheck, FileUp, History, Loader2, Trash2 } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice } from "@/components/workflow";
-import { DocTypeForm, DocTypeOptions, NEW_TYPE } from "@/components/docTypes";
+import { DocTypeForm, DocTypeOptions, NEW_TYPE, PaperTiles } from "@/components/docTypes";
 
 export const EMP_DOC_LABEL: Record<string, string> = {
   PHOTO: "Photo",
@@ -63,12 +63,6 @@ export async function uploadEmployeeDoc(employeeId: string, docType: string, fil
   return j.data;
 }
 
-const STATUS = {
-  MISSING: { icon: CircleAlert, tone: "text-rose-600", text: "missing" },
-  PENDING: { icon: Clock, tone: "text-amber-600", text: "waiting for HR" },
-  VERIFIED: { icon: CheckCircle2, tone: "text-emerald-600", text: "verified" },
-} as const;
-
 /** Checklist + list + upload for one employee's papers (HR view, and the employee's own page). */
 export function EmployeeDocuments({ employeeId, self = false }: { employeeId: string; self?: boolean }) {
   const [d, setD] = useState<any>(null);
@@ -112,25 +106,19 @@ export function EmployeeDocuments({ employeeId, self = false }: { employeeId: st
           <FileUp className="h-4 w-4" /> Upload
         </Button>
       </CardHeader>
-      <div className="grid gap-2 px-5 pb-3 sm:grid-cols-2 lg:grid-cols-4">
-        {d.checklist.map((c: any) => {
-          const S = STATUS[c.status as keyof typeof STATUS];
-          return (
-            <button
-              key={c.docType}
-              data-doc={c.docType}
-              data-status={c.status}
-              onClick={() => setUp(c.docType)}
-              className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition hover:border-brand-300", c.status === "MISSING" ? "border-rose-200 bg-rose-50/50" : "border-slate-200 bg-white")}
-            >
-              <S.icon className={cn("h-4 w-4 shrink-0", S.tone)} />
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{c.label}</span>
-                <span className={cn("text-[11px]", S.tone)}>{c.status === "MISSING" ? "missing — tap to upload" : S.text}</span>
-              </span>
-            </button>
-          );
-        })}
+      <div className="px-5 pb-3">
+        <PaperTiles
+          id="emp-doc-tiles"
+          onPick={(code) => setUp(code)}
+          items={(d.types || Object.entries(EMP_DOC_LABEL).map(([type, label]) => ({ type, label, active: true })))
+            .filter((t: any) => t.active !== false && t.type !== "OTHER")
+            .map((t: any) => {
+              const req = d.checklist.find((c: any) => c.docType === t.type);
+              const copies = d.docs.filter((x: any) => x.docType === t.type);
+              const status = req ? req.status : !copies.length ? "NONE" : copies.every((x: any) => x.verified) ? "VERIFIED" : "PENDING";
+              return { code: t.type, label: t.label, required: !!req, status, count: copies.length };
+            })}
+        />
       </div>
       {msg && <Notice tone="success" className="mx-5 mb-3">{msg}</Notice>}
       {err && <Notice className="mx-5 mb-3">{err}</Notice>}
