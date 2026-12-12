@@ -40,7 +40,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [demo, setDemo] = useState(false);
+  const pwRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
+    // the last employee code / email used on this phone is filled in, so staff type only the password
+    try {
+      const last = localStorage.getItem("jk_last_login");
+      if (last) {
+        setIdentifier(last);
+        setTimeout(() => pwRef.current?.focus(), 0);
+      }
+    } catch {}
     if (new URLSearchParams(window.location.search).get("idle")) setError("You were signed out after a period of inactivity. Please sign in again.");
     // First-run setup pending → go there. Demo buttons only until the real system is set up.
     fetch("/api/setup/status", { cache: "no-store" })
@@ -67,6 +76,9 @@ export default function LoginPage() {
         setLoading(null);
         return;
       }
+      try {
+        if (key === "form") localStorage.setItem("jk_last_login", id.trim());
+      } catch {}
       const from = new URLSearchParams(window.location.search).get("from");
       const next = from && from.startsWith("/") && !from.startsWith("//") ? from : "/";
       router.push(data.data?.mustChangePassword ? "/change-password" : next);
@@ -145,7 +157,7 @@ export default function LoginPage() {
               </div>
             )}
             <div className="space-y-1.5">
-              <Label htmlFor="identifier">Employee code or email</Label>
+              <Label htmlFor="identifier">Employee ID or email</Label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
@@ -154,7 +166,8 @@ export default function LoginPage() {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="JKE-FSE-0001"
+                  placeholder="Employee ID, e.g. JKE-FSE-0001"
+                  autoCapitalize="none"
                   className="h-11 pl-9"
                 />
               </div>
@@ -165,6 +178,7 @@ export default function LoginPage() {
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
                   id="password"
+                  ref={pwRef}
                   type={showPw ? "text" : "password"}
                   autoComplete="current-password"
                   required

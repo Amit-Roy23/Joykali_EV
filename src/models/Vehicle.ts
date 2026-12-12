@@ -33,7 +33,7 @@ export interface IVehicle {
 
 const VehicleSchema = new Schema<IVehicle>(
   {
-    // always set: the real chassis, or a temporary "TBA-000123" tag until it is known
+    // required for new vehicles; older ones entered without it carry a temporary "TBA-000123" tag
     chassisNumber: { type: String, required: true, unique: true, uppercase: true, trim: true, index: true },
     // optional: may be filled in later
     motorNumber: { type: String, default: "", uppercase: true, trim: true },

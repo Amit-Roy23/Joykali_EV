@@ -34,6 +34,14 @@ export interface ILedgerEntry extends Document {
   advice?: mongoose.Types.ObjectId | null;
   /** Bank reconciliation: seen on the bank statement. */
   cleared?: { at: Date; statementDate: string; byName: string } | null;
+  /** A credit note given by hand (defect, rate difference, scheme…): why, GST in it, the invoice it is for. */
+  cnKind?: "MANUAL" | null;
+  reason?: string;
+  gstAmount?: number;
+  against?: string;
+  /** a hand credit note cancelled by a reversing entry */
+  reversedBy?: string;
+  reversal?: boolean;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
 }
@@ -58,6 +66,12 @@ const LedgerEntrySchema = new Schema<ILedgerEntry>(
     payerBank: { type: String, trim: true },
     advice: { type: Schema.Types.ObjectId, ref: "PaymentAdvice", default: null },
     cleared: { type: new Schema({ at: Date, statementDate: String, byName: String }, { _id: false }), default: null },
+    cnKind: { type: String, enum: ["MANUAL", null], default: null },
+    reason: { type: String, trim: true },
+    gstAmount: { type: Number, default: 0, min: 0 },
+    against: { type: String, trim: true },
+    reversedBy: { type: String },
+    reversal: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: { createdAt: true, updatedAt: false } }

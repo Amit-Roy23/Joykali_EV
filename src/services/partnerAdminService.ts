@@ -23,7 +23,7 @@ import { Sale } from "@/models/Sale";
 import { withTransaction } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { hasPermission } from "@/lib/rbac";
-import { myParty, PartyType } from "@/lib/partyAccess";
+import { myParty, PartyType, fseDealerIds } from "@/lib/partyAccess";
 import { rupeesToPaise } from "@/lib/money";
 import { generateFyCode, generateOutletCode } from "@/lib/codeGenerator";
 import { getCurrentPeriod, getPeriodBounds } from "@/lib/period";
@@ -300,6 +300,9 @@ export async function targetBoard(user: JWTPayload, period: string) {
     filter = { period, $or: [{ setBy: me.id }, { partyType: me.type, party: me.id }] };
   } else if (!(await hasPermission(user.role, "network.view"))) {
     throw new NetworkError("Not allowed", 403);
+  } else if (user.role === "FEC") {
+    // an FSE sees only their own dealers' targets
+    filter = { period, partyType: "DEALER", party: { $in: await fseDealerIds(user.userId) } };
   }
   const targets = await PartnerTarget.find(filter).lean();
   // each partner is worked out at the same time (not one after another)
@@ -406,15 +409,22 @@ export async function createTerritory(user: JWTPayload, input: { kind: Territory
 }
 
 /** Territory tree with the partners allocated in each node. */
-export async function territoryTree() {
+export async function territoryTree(user?: JWTPayload) {
   const staff = await staffByTerritory();
-  const [all, sds, dists, dealers, outlets] = await Promise.all([
+  // an FSE sees only their own dealers on the map (no distributors, no other FSE's dealers)
+  const fseOwn = user?.role === "FEC" ? new Set((await fseDealerIds(user.userId)).map(String)) : null;
+  let [all, sds, dists, dealers, outlets] = await Promise.all([
     Territory.find({ isActive: true }).sort({ kind: 1, name: 1 }).lean(),
     Distributor.find({ tier: "SUPER_DISTRIBUTOR" }).select("name distributorCode territories status").lean(),
     Distributor.find({ tier: { $ne: "SUPER_DISTRIBUTOR" } }).select("name distributorCode territories status").lean(),
     Dealer.find({ territory: { $ne: null } }).select("name dealerCode tier territory status").lean(),
     Outlet.find({ territory: { $ne: null } }).select("name outletCode territory").lean(),
   ]);
+  if (fseOwn) {
+    sds = [];
+    dists = [];
+    dealers = dealers.filter((d: any) => fseOwn.has(String(d._id)));
+  }
   const node = (t: any): any => ({
     _id: t._id,
     kind: t.kind,
@@ -506,6 +516,13 @@ export async function chainTree(user: JWTPayload): Promise<{ root: string; nodes
     return { root: (doc as any).name, nodes: [me.type === "DISTRIBUTOR" ? distNode(doc) : dealerNode(doc)] };
   }
   if (!(await hasPermission(user.role, "network.view"))) throw new NetworkError("Not allowed", 403);
+  if (user.role === "FEC") {
+    // an FSE sees only their own dealers, as a flat list (no other FSE's dealers, no distributors)
+    const own = new Set((await fseDealerIds(user.userId)).map(String));
+    const nodes = dealers.filter((d: any) => own.has(String(d._id))).map((d: any) => ({ ...dealerNode(d), children: [] }));
+    nodes.sort((a, b) => a.name.localeCompare(b.name));
+    return { root: "My dealers", nodes };
+  }
   const asm = user.role === "ASM" ? user.userId : null;
   const mine = (d: any) => !asm || same(d.assignedASM, asm);
   const nodes: ChainNode[] = [

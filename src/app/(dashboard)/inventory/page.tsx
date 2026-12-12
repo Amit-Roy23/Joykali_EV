@@ -59,7 +59,7 @@ export default function InventoryPage() {
   useEffect(() => {
     fetch("/api/warehouses?simple=1")
       .then((res) => res.json())
-      .then((res) => res.success && setWarehouses(res.data.warehouses))
+      .then((res) => res.success && setWarehouses(res.data.allowed ? res.data.warehouses.filter((w: any) => res.data.allowed.includes(String(w._id))) : res.data.warehouses))
       .catch(() => {});
   }, []);
 

@@ -3,9 +3,9 @@ import { connectToDatabase } from "@/lib/db";
 import { authenticateAndAuthorize, errorResponse, failure, isValidId, jsonResponse } from "@/lib/apiHelper";
 import mongoose from "mongoose";
 import { isPartnerRole } from "@/types";
-import { myParty } from "@/lib/partyAccess";
+import { fseDealerIds, myParty } from "@/lib/partyAccess";
 import { hasPermission } from "@/lib/rbac";
-import { appointableTiers, createPartner, directChildren, TIER_LABEL } from "@/services/networkService";
+import { appointableTiers, canActOnParty, createPartner, directChildren, TIER_LABEL } from "@/services/networkService";
 import { creditSummary, getParty, tierOf } from "@/services/creditService";
 import { Vehicle } from "@/models/Vehicle";
 
@@ -28,8 +28,17 @@ export async function GET(req: NextRequest) {
       if ((t === "DEALER" || t === "DISTRIBUTOR") && id && mongoose.isValidObjectId(id)) parent = { type: t, id };
     }
     if (!parent) return jsonResponse({ parent: null, children: [] });
+    let kids = await directChildren(parent.type, parent.id);
+    if (!isPartnerRole(auth.user.role)) {
+      // staff see only the partners they may reach (an FSE: their own dealers; an ASM: their area)
+      const access = await canActOnParty(auth.user, parent.type, parent.id);
+      if (auth.user.role === "FEC") {
+        const own = new Set((await fseDealerIds(auth.user.userId)).map(String));
+        kids = kids.filter((k) => k.type === "DEALER" && own.has(String(k.doc._id)));
+        if (!access.ok && !kids.length) return errorResponse("Not found", 404);
+      } else if (!access.ok) return errorResponse("Not found", 404);
+    }
     const pdoc = await getParty(parent.type, parent.id);
-    const kids = await directChildren(parent.type, parent.id);
     const children = await Promise.all(
       kids.map(async (k) => ({
         partyType: k.type,

@@ -6,6 +6,7 @@ import { VehicleModel } from "@/models/VehicleModel";
 import { StockMovement } from "@/models/StockMovement";
 import { User } from "@/models/User";
 import { generateSaleCode } from "@/lib/codeGenerator";
+import { isTempChassis } from "@/lib/vehicleNo";
 import { rupeesToPaise } from "@/lib/money";
 import { withTransaction } from "@/lib/db";
 import { JWTPayload } from "@/types";
@@ -13,7 +14,7 @@ import mongoose from "mongoose";
 import { getTeamUserIds } from "@/lib/rbac";
 import { Setting } from "@/models/Setting";
 import { LineInput, moveLines, priceLines, refitBattery, removeBattery } from "./itemService";
-import { mainWarehouse } from "./warehouseService";
+import { mainWarehouse, warehouseAccess } from "./warehouseService";
 
 export interface CreateSaleInput {
   saleDate: Date | string;
@@ -104,6 +105,19 @@ export async function createSale(
     }
     if (!["IN_STOCK", "ALLOCATED_TO_DEALER", "AT_OUTLET"].includes(vehicle.status)) {
       throw new Error(`Vehicle is not available for sale. Current status: ${vehicle.status}`);
+    }
+    // a person limited to some warehouses (set by Admin) sells only from those
+    if (vehicle.status === "IN_STOCK") {
+      const allowed = await warehouseAccess(user);
+      if (allowed) {
+        const wh = String(vehicle.warehouse || (await mainWarehouse())._id);
+        if (!allowed.includes(wh)) throw new Error("This vehicle is in a warehouse you do not have access to");
+      }
+    }
+    // the chassis number is required on the invoice and the warranty: an older vehicle entered
+    // without one (temporary TBA tag) is completed on its page first
+    if (isTempChassis(vehicle.chassisNumber)) {
+      throw new Error(`Enter the real chassis number for ${vehicle.chassisNumber} (Inventory → vehicle → Correct details) before selling it`);
     }
     // Showroom stock is billed only at that showroom; a showroom login bills only its own stock.
     if (vehicle.status === "AT_OUTLET") {
@@ -272,6 +286,10 @@ export async function createSale(
     vehicle.sale = sale._id;
     await vehicle.save({ session });
 
+    // Warranty card for the customer, from the model's warranty periods.
+    const { warrantyForSale } = await import("./warrantyService");
+    await warrantyForSale(session ?? null, sale, vehicle);
+
     // 5. Create Stock Movement log
     await StockMovement.create(
       [
@@ -325,6 +343,8 @@ export async function cancelSale(
     sale.cancelledBy = new mongoose.Types.ObjectId(user.userId);
     sale.cancelledAt = new Date();
     await sale.save({ session });
+    const { voidWarranty } = await import("./warrantyService");
+    await voidWarranty(session ?? null, { sale: sale._id }, `Sale ${sale.saleCode} cancelled: ${reason}`);
 
     // Accessories / parts on the invoice go back into stock.
     if (sale.items?.length) await moveLines(session, user, sale.items, "IN", sale.saleCode, sale.customer.name);

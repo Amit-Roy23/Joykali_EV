@@ -52,11 +52,31 @@ export async function downline(
 }
 
 /**
+ * An FSE's own dealers: those assigned to them, plus (while no FSE is assigned) the ones they
+ * appointed, plus the dealer an older FSE login was linked to. No other FSE's dealers.
+ */
+export async function fseDealerIds(userId: string | mongoose.Types.ObjectId): Promise<mongoose.Types.ObjectId[]> {
+  const uid = new mongoose.Types.ObjectId(String(userId));
+  const [list, me] = await Promise.all([
+    Dealer.find({ $or: [{ assignedFSE: uid }, { assignedFSE: null, recruitedBy: uid }] }).select("_id").lean(),
+    User.findById(uid).select("dealer").lean(),
+  ]);
+  const ids = list.map((d: any) => d._id as mongoose.Types.ObjectId);
+  const legacy = (me as any)?.dealer;
+  if (legacy && !ids.some((i) => String(i) === String(legacy))) {
+    // the old link counts only while no other FSE has been assigned to that dealer
+    const d: any = await Dealer.findById(legacy).select("assignedFSE").lean();
+    if (d && (!d.assignedFSE || String(d.assignedFSE) === String(uid))) ids.push(legacy);
+  }
+  return ids;
+}
+
+/**
  * Which dealers/distributors a user may see and act for:
  *  - Admin, Managing Partner, Business Head, Accounts, Store Manager: all
  *  - ASM: dealers and distributors assigned to them
  *  - Partner logins: only their own record (their downline is reached through the network APIs)
- *  - FEC: none
+ *  - FSE: only their own dealers (see fseDealerIds), never another FSE's
  * Returns `null` for "all", otherwise the allowed ids per party type.
  */
 export async function partyScope(
@@ -79,6 +99,7 @@ export async function partyScope(
       DISTRIBUTOR: distributors.map((d: any) => d._id),
     };
   }
+  if (user.role === "FEC") return { DEALER: await fseDealerIds(user.userId), DISTRIBUTOR: [] };
   return { DEALER: [], DISTRIBUTOR: [] };
 }
 

@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     if (req.nextUrl.searchParams.get("flat")) {
       return jsonResponse(await Territory.find({ isActive: true }).sort({ kind: 1, name: 1 }).lean());
     }
-    return jsonResponse(await territoryTree());
+    return jsonResponse(await territoryTree(auth.user));
   } catch (e) {
     return failure(e, "Failed to load territories");
   }

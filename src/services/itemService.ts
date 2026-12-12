@@ -244,7 +244,7 @@ async function ensureBatteryGst() {
   }
 }
 
-export async function listItems(q: { category?: string; q?: string; active?: string; warehouse?: string }) {
+export async function listItems(q: { category?: string; q?: string; active?: string; warehouse?: string; allowed?: string[] | null }) {
   await ensureBatteryGst();
   const filter: any = {};
   if (q.category && ITEM_CATEGORIES.includes(q.category as ItemCategory)) filter.category = q.category;
@@ -256,6 +256,8 @@ export async function listItems(q: { category?: string; q?: string; active?: str
   const items = await Item.find(filter).select("-rateHistory").populate("compatibleModels", "name variant").sort({ category: 1, name: 1 }).lean();
   const stockFilter: any = { item: { $in: items.map((i: any) => i._id) } };
   if (q.warehouse && mongoose.isValidObjectId(q.warehouse)) stockFilter.warehouse = oid(q.warehouse);
+  // a person limited to some warehouses sees only the stock held there
+  if (q.allowed) stockFilter.warehouse = q.warehouse && q.allowed.includes(q.warehouse) ? oid(q.warehouse) : { $in: q.allowed.map(oid) };
   const stock = await ItemStock.find(stockFilter).lean();
   return items.map((i: any) => {
     const mine = stock.filter((s: any) => same(s.item, i._id));
@@ -486,13 +488,13 @@ export async function transferItems(user: JWTPayload, input: { itemId: string; f
   return { reference };
 }
 
-export async function stockBoard(q: { warehouse?: string; category?: string; q?: string }) {
+export async function stockBoard(q: { warehouse?: string; category?: string; q?: string; allowed?: string[] | null }) {
   const [items, warehouses] = await Promise.all([
-    listItems({ category: q.category, q: q.q, warehouse: q.warehouse }),
-    Warehouse.find({ status: "ACTIVE" }).select("name code isMain").sort({ isMain: -1, name: 1 }).lean(),
+    listItems({ category: q.category, q: q.q, warehouse: q.warehouse, allowed: q.allowed }),
+    Warehouse.find({ status: "ACTIVE", ...(q.allowed ? { _id: { $in: q.allowed.map(oid) } } : {}) }).select("name code isMain").sort({ isMain: -1, name: 1 }).lean(),
   ]);
   const ids = items.map((i: any) => i._id);
-  const byWh = await ItemStock.find({ item: { $in: ids }, condition: "GOOD", qty: { $gt: 0 } }).lean();
+  const byWh = await ItemStock.find({ item: { $in: ids }, condition: "GOOD", qty: { $gt: 0 }, ...(q.allowed ? { warehouse: { $in: q.allowed.map(oid) } } : {}) }).lean();
   const rows = items.map((i: any) => ({
     ...i,
     byWarehouse: Object.fromEntries(byWh.filter((s: any) => same(s.item, i._id)).map((s: any) => [String(s.warehouse), s.qty])),

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { BatteryPanel } from "@/components/batteryPanel";
+import { VehicleWarrantyCard } from "@/components/warranty";
 import { EditButton } from "@/components/crud";
 import { useSession } from "@/components/layout/session";
 
@@ -70,7 +71,7 @@ export default function VehicleDetailPage({
                   { key: "color", label: "Colour" },
                   { key: "reason", label: "Why is it being corrected?", hint: "e.g. typing mistake at purchase entry" },
                 ]}
-                note={sold ? "This vehicle is sold: only numbers that were never recorded can be filled in." : "Chassis, motor and battery numbers are optional and can be added any time. Every change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."}
+                note={sold ? "This vehicle is sold: only numbers that were never recorded can be filled in." : "The chassis number is required; motor and battery numbers and colour can be added any time. Every change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."}
                 onSaved={() => setTick((t) => t + 1)}
                 label={sold ? "Add missing numbers" : "Correct details"}
               />
@@ -122,6 +123,8 @@ export default function VehicleDetailPage({
       </div>
 
       <BatteryPanel vehicle={vehicle} onChanged={() => setTick((t) => t + 1)} />
+
+      {vehicle.status === "SOLD" && <VehicleWarrantyCard vehicleId={String(vehicle._id)} />}
 
       {/* Movement Timeline */}
       <Card>

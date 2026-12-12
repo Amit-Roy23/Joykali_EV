@@ -61,7 +61,7 @@ export async function responsibilities(empId: string) {
   const [terrs, reportees, dealers, distributors, outlets, warehouses, schemes, cash] = await Promise.all([
     Territory.find({ _id: { $in: tids } }).select("name kind parent isActive").lean(),
     User.find({ reportsTo: emp._id, status: "ACTIVE" }).select("name employeeCode designation").lean(),
-    Dealer.find({ assignedASM: emp._id, status: { $ne: "INACTIVE" } }).select("name").lean(),
+    Dealer.find({ $or: [{ assignedASM: emp._id }, { assignedFSE: emp._id }], status: { $ne: "INACTIVE" } }).select("name").lean(),
     Distributor.find({ assignedASM: emp._id }).select("name").lean(),
     Outlet.find({ manager: emp._id }).select("name").lean(),
     Warehouse.find({ manager: emp._id }).select("name").lean(),
@@ -222,6 +222,8 @@ export async function handOver(user: JWTPayload, input: HandoverInput) {
       await User.updateMany({ _id: { $in: reportees.map((r) => r._id) } }, { $set: { reportsTo: to._id } }, { session });
     }
     const dealers = await Dealer.updateMany({ assignedASM: from._id }, { $set: { assignedASM: to._id } }, { session });
+    // an FSE's dealers go to the successor FSE (they would otherwise be seen by nobody in the field)
+    const fseDealers = await Dealer.updateMany({ assignedFSE: from._id }, { $set: { assignedFSE: to._id } }, { session });
     const distributors = await Distributor.updateMany({ assignedASM: from._id }, { $set: { assignedASM: to._id } }, { session });
     const outlets = await Outlet.updateMany({ manager: from._id }, { $set: { manager: to._id } }, { session });
     const warehouses = await Warehouse.updateMany({ manager: from._id }, { $set: { manager: to._id } }, { session });
@@ -234,7 +236,7 @@ export async function handOver(user: JWTPayload, input: HandoverInput) {
     if (Object.keys(set).length) await User.updateOne({ _id: to._id }, { $set: set }, { session });
     return {
       reportees: reportees.length,
-      dealers: dealers.modifiedCount,
+      dealers: dealers.modifiedCount + fseDealers.modifiedCount,
       distributors: distributors.modifiedCount,
       outlets: outlets.modifiedCount,
       warehouses: warehouses.modifiedCount,

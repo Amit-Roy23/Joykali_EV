@@ -35,3 +35,21 @@ export function RecruiterSelect({ id = "recruited-by", value, onChange, classNam
     </select>
   );
 }
+
+/** Picker for the ASM or FSE who looks after a dealer (only active staff of that role). */
+export function StaffSelect({ id, role, value, onChange, className = "field", emptyLabel = "— not assigned —" }: { id: string; role: "FEC" | "ASM"; value: string; onChange: (v: string) => void; className?: string; emptyLabel?: string }) {
+  const [list, setList] = useState<any[]>([]);
+  useEffect(() => {
+    loadRecruiters().then((all) => setList(all.filter((u) => u.role === role)));
+  }, [role]);
+  return (
+    <select id={id} className={className} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{emptyLabel}</option>
+      {list.map((u) => (
+        <option key={u._id} value={u._id}>
+          {u.name} ({u.employeeCode})
+        </option>
+      ))}
+    </select>
+  );
+}

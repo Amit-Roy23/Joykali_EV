@@ -23,6 +23,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { Input, Label } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
+import { VehicleWarrantyCard } from "@/components/warranty";
 
 export default function SaleDetailPage({
   params,
@@ -269,6 +270,12 @@ export default function SaleDetailPage({
             </div>
           </CardContent>
         </Card>
+
+        {sale.status !== "CANCELLED" && vehicle?._id && (
+          <div className="md:col-span-3">
+            <VehicleWarrantyCard vehicleId={String(vehicle._id)} />
+          </div>
+        )}
 
         {/* Price Breakdown Table */}
         <Card className="md:col-span-3">

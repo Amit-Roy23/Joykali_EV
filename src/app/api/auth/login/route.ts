@@ -39,12 +39,13 @@ export async function POST(req: NextRequest) {
 
     // Find user by either email (case-insensitive) or employeeCode (case-insensitive)
     const normalizedIdentifier = identifier.trim();
-    const user = await User.findOne({
-      $or: [
-        { email: normalizedIdentifier.toLowerCase() },
-        { employeeCode: normalizedIdentifier.toUpperCase() },
-      ],
-    });
+    // Employee code is forgiving: "jkefse0001", "JKE FSE 0001" and "JKE-FSE-0001" all match.
+    const compact = normalizedIdentifier.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const codePattern = compact.length >= 3 ? new RegExp(`^${compact.split("").join("[-\\s/_.]*")}$`, "i") : null;
+    const user =
+      (await User.findOne({
+        $or: [{ email: normalizedIdentifier.toLowerCase() }, { employeeCode: normalizedIdentifier.toUpperCase() }],
+      })) || (codePattern && !normalizedIdentifier.includes("@") ? await User.findOne({ employeeCode: codePattern }) : null);
 
     if (!user) {
       return errorResponse("Invalid employee code/email or password", 401);

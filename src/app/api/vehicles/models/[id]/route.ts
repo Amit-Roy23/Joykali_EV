@@ -64,6 +64,14 @@ export const PUT = handle(async ({ req, user, params }) => {
       if (b.batteryItem && !(await Item.exists({ _id: b.batteryItem, category: "BATTERY" }))) return errorResponse("Choose a battery item", 400);
       m.batteryItem = b.batteryItem || null;
     }
+    if (b.warranty !== undefined) {
+      const { normaliseWarranty } = await import("@/services/warrantyService");
+      try {
+        m.warranty = normaliseWarranty(b.warranty);
+      } catch (e: any) {
+        return errorResponse(e.message, 400);
+      }
+    }
   }
   Object.assign(m, next);
   if (changes.length) m.rateHistory.push({ at: new Date(), by: new mongoose.Types.ObjectId(user.userId), byName: user.name, changes, note: String(b.rateNote || "").trim() || undefined });

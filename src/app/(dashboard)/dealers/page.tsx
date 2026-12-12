@@ -1,5 +1,5 @@
 "use client";
-import { RecruiterSelect } from "@/components/recruiterSelect";
+import { RecruiterSelect, StaffSelect } from "@/components/recruiterSelect";
 import { useSession } from "@/components/layout/session";
 
 import React, { useEffect, useState } from "react";
@@ -30,6 +30,7 @@ export default function DealersListPage() {
     state: "West Bengal",
     gstin: "",
     assignedASM: "",
+    assignedFSE: "",
     recruitedBy: "",
   });
   const [submitting, setSubmitting] = useState(false);
@@ -158,8 +159,10 @@ export default function DealersListPage() {
                   <p className="truncate font-medium text-slate-800">{d.ownerName}</p>
                 </div>
                 <div className="min-w-0 text-right">
-                  <p className="text-slate-500">Area manager</p>
-                  <p className="truncate font-medium text-slate-800">{d.assignedASM?.name || "Unassigned"}</p>
+                  <p className="text-slate-500">ASM · FSE</p>
+                  <p className="truncate font-medium text-slate-800">
+                    {d.assignedASM?.name || "—"} · {d.assignedFSE?.name || "—"}
+                  </p>
                 </div>
               </div>
             </Link>
@@ -277,6 +280,12 @@ export default function DealersListPage() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <Label>FSE who looks after this dealer</Label>
+            <StaffSelect id="dealer-fse-new" role="FEC" className="mt-1 w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm" value={form.assignedFSE} onChange={(v) => setForm({ ...form, assignedFSE: v })} emptyLabel="— the FSE who appointed it —" />
+            <p className="mt-1 text-[11px] text-slate-500">An FSE sees only the dealers given to them.</p>
           </div>
 
           <div>

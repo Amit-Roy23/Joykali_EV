@@ -26,7 +26,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .lean();
     if (!sale) return errorResponse("Sale not found", 404);
 
-    const pdf = await generateGstInvoicePDF(retailInvoiceData(await loadCompany(), sale));
+    const { Warranty } = await import("@/models/Warranty");
+    const { syncWarranties } = await import("@/services/warrantyService");
+    await syncWarranties();
+    const warranty = await Warranty.findOne({ sale: sale._id, status: "ACTIVE" }).lean();
+    const pdf = await generateGstInvoicePDF(retailInvoiceData(await loadCompany(), sale, warranty));
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",

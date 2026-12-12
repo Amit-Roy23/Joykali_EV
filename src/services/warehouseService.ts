@@ -88,6 +88,57 @@ export async function myWarehouseIds(user: JWTPayload): Promise<string[]> {
   return [...new Set([...(u?.warehouse ? [String(u.warehouse)] : []), ...managed.map((w: any) => String(w._id))])];
 }
 
+/** Roles that always see every warehouse, whatever is set on their record. */
+const ALL_WAREHOUSES = ["ADMIN", "MANAGING_PARTNER", "BUSINESS_HEAD"];
+
+/**
+ * Warehouses whose stock this user may see: null = all. Admin sets the list on an employee
+ * (e.g. an ASM sees only the warehouses that serve their area); an empty list means all.
+ */
+export async function warehouseAccess(user: JWTPayload): Promise<string[] | null> {
+  if (ALL_WAREHOUSES.includes(user.role)) return null;
+  const u: any = await User.findById(user.userId).select("warehouseAccess").lean();
+  const ids = (u?.warehouseAccess || []).map(String);
+  return ids.length ? ids : null;
+}
+
+/** Mongo filter on Vehicle.warehouse for the warehouses in the list (older main-warehouse stock has no warehouse set). */
+export async function vehicleWarehouseCond(ids: string[]) {
+  const main = await mainWarehouse();
+  const list: any[] = ids.map(oid);
+  if (ids.includes(String(main._id))) list.push(null);
+  return { warehouse: { $in: list } };
+}
+
+/** Who may change an employee's warehouse access: Admin, Managing Partner, Business Head. */
+export function canSetWarehouseAccess(user: JWTPayload) {
+  return ALL_WAREHOUSES.includes(user.role);
+}
+
+export async function setWarehouseAccess(user: JWTPayload, employeeId: string, warehouseIds: unknown) {
+  if (!canSetWarehouseAccess(user)) throw new WarehouseError("Only the Admin can change warehouse access", 403);
+  if (!mongoose.isValidObjectId(employeeId)) throw new WarehouseError("Employee not found", 404);
+  const ids = [...new Set((Array.isArray(warehouseIds) ? warehouseIds : []).map(String))];
+  if (ids.some((i) => !mongoose.isValidObjectId(i))) throw new WarehouseError("Choose warehouses from the list");
+  const found = await Warehouse.find({ _id: { $in: ids.map(oid) } }).select("name").lean();
+  if (found.length !== ids.length) throw new WarehouseError("Choose warehouses from the list");
+  const emp: any = await User.findById(employeeId).select("name employeeCode role warehouseAccess");
+  if (!emp) throw new WarehouseError("Employee not found", 404);
+  if (ALL_WAREHOUSES.includes(emp.role)) throw new WarehouseError("Admin, Managing Partner and Business Head always see every warehouse");
+  const before = (emp.warehouseAccess || []).map(String);
+  emp.warehouseAccess = ids.map(oid);
+  await emp.save();
+  await logAudit({
+    user,
+    action: "UPDATE",
+    resource: "EMPLOYEE",
+    resourceId: String(emp._id),
+    before: { warehouses: before },
+    after: { employee: `${emp.name} (${emp.employeeCode})`, warehouses: found.map((w: any) => w.name) },
+  });
+  return { warehouseAccess: ids, names: found.map((w: any) => w.name) };
+}
+
 /** May this user send stock out of / receive stock into this warehouse? */
 export async function canOperate(user: JWTPayload, warehouseId: any) {
   if (await hasPermission(user.role, "warehouse.manage")) return true;

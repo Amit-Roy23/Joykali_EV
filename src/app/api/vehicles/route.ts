@@ -27,14 +27,11 @@ export async function GET(req: NextRequest) {
     const warehouseId = searchParams.get("warehouse");
 
     const scopeFilter = await getScopeFilter(auth.user, "inventory");
-    const query: any = { ...scopeFilter };
+    const query: any = { $and: [scopeFilter] };
 
     if (search) {
-      query.$or = [
-        { chassisNumber: { $regex: search, $options: "i" } },
-        { motorNumber: { $regex: search, $options: "i" } },
-        { batteryNumber: { $regex: search, $options: "i" } },
-      ];
+      const rx = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+      query.$and.push({ $or: [{ chassisNumber: rx }, { motorNumber: rx }, { batteryNumber: rx }] });
     }
 
     if (model) query.model = model;
@@ -42,7 +39,7 @@ export async function GET(req: NextRequest) {
     if (locationType) query.currentLocationType = locationType;
     if (dealerId) query.currentLocationDealer = dealerId;
     if (warehouseId && isValidObjectId(warehouseId)) {
-      Object.assign(query, { currentLocationType: "WAREHOUSE", ...(await inWarehouse(warehouseId)) });
+      query.$and.push({ currentLocationType: "WAREHOUSE", ...(await inWarehouse(warehouseId)) });
     }
 
     const total = await Vehicle.countDocuments(query);

@@ -1,8 +1,8 @@
 "use client";
 import { useSession } from "@/components/layout/session";
-import { CreditPanel } from "@/components/party";
+import { CreditPanel, LedgerCard } from "@/components/party";
 import { DepositPanel, KycPanel } from "@/components/network";
-import { RecruiterSelect } from "@/components/recruiterSelect";
+import { RecruiterSelect, StaffSelect } from "@/components/recruiterSelect";
 import { PartyEditButton } from "@/components/crud";
 import { PortalLogins } from "@/components/partnerLogins";
 
@@ -25,6 +25,7 @@ export default function DealerDetailPage({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [recruiter, setRecruiter] = useState<string | null>(null);
+  const [staffPick, setStaffPick] = useState<Record<string, string | undefined>>({});
 
   const load = React.useCallback(() => {
     fetch(`/api/dealers/${id}`)
@@ -100,10 +101,30 @@ export default function DealerDetailPage({
             <CardTitle className="text-xs text-slate-400 uppercase">Area Management</CardTitle>
           </CardHeader>
           <CardContent className="text-xs space-y-1">
-            <p className="text-slate-500">Assigned Area Sales Manager:</p>
-            <p className="font-bold text-slate-800">
-              {dealer.assignedASM ? dealer.assignedASM.name : "Unassigned"}
-            </p>
+            {(["assignedASM", "assignedFSE"] as const).map((field) => (
+              <div key={field} className="pb-1">
+                <p className="text-slate-500">{field === "assignedASM" ? "Area Sales Manager (ASM):" : "FSE who looks after this dealer:"}</p>
+                {can("dealer.manage") ? (
+                  <StaffSelect
+                    id={field === "assignedASM" ? "dealer-asm" : "dealer-fse"}
+                    role={field === "assignedASM" ? "ASM" : "FEC"}
+                    className="field h-8 text-xs"
+                    value={staffPick[field] ?? (dealer[field]?._id || "")}
+                    onChange={async (v) => {
+                      setStaffPick((s) => ({ ...s, [field]: v }));
+                      const r = await fetch(`/api/dealers/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: v || null }) });
+                      const j = await r.json();
+                      if (!r.ok || !j.success) {
+                        alert(j.error || "Could not save");
+                        setStaffPick((s) => ({ ...s, [field]: undefined }));
+                      }
+                    }}
+                  />
+                ) : (
+                  <p className="font-bold text-slate-800">{dealer[field] ? `${dealer[field].name} (${dealer[field].employeeCode})` : "Unassigned"}</p>
+                )}
+              </div>
+            ))}
             <p className="pt-2 text-slate-500">Appointed by (recruitment incentive):</p>
             {can("dealer.manage") ? (
               <RecruiterSelect
@@ -161,6 +182,7 @@ export default function DealerDetailPage({
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <KycPanel partyType="DEALER" partyId={String(dealer._id)} canUpload={can("dealer.manage") || can("kyc.verify")} />
         <DepositPanel partyType="DEALER" partyId={String(dealer._id)} canRecord={can("ledger.manage") && !dealer.parentDistributor && !dealer.parentDealer} />
+        {can("ledger.view") && !dealer.parentDistributor && !dealer.parentDealer && <LedgerCard partyType="dealer" partyId={String(dealer._id)} />}
         <PortalLogins type="dealer" partyId={String(dealer._id)} partyName={dealer.name} phone={dealer.phone} canManage={can("dealer.manage")} />
       </div>
 

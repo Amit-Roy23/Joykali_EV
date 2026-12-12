@@ -9,6 +9,7 @@ import { LedgerEntry } from "@/models/LedgerEntry";
 import { SecurityDeposit } from "@/models/SecurityDeposit";
 import { Purchase } from "@/models/Purchase";
 import { Supplier } from "@/models/Supplier";
+import { SupplierEntry } from "@/models/SupplierEntry";
 import { PayrollRun } from "@/models/PayrollRun";
 import { PayrollEntry } from "@/models/PayrollEntry";
 import { AdvanceLoan, Resignation } from "@/models/Hr";
@@ -123,7 +124,7 @@ export async function saveMoneyAccount(
   return a;
 }
 
-async function openAccount(id: string, date: string) {
+export async function openAccount(id: string, date: string) {
   if (!mongoose.isValidObjectId(id)) throw new AccountsError("Choose the cash or bank account");
   const a = await MoneyAccount.findById(id).lean();
   if (!a || a.status !== "ACTIVE") throw new AccountsError("That account is closed or missing");
@@ -142,7 +143,7 @@ export function assertCashHolder(user: JWTPayload, a: any) {
   throw new AccountsError(`${a.name} is held by ${a.custodianName || "another cashier"} — only they can pay cash from it. Hand the cash over first (Accounts → Cash handover).`, 403);
 }
 
-function payDate(d?: string) {
+export function payDate(d?: string) {
   const date = d || today();
   if (!YMD.test(date)) throw new AccountsError("Choose the payment date");
   if (date > today()) throw new AccountsError("The payment date cannot be in the future");
@@ -188,7 +189,7 @@ export async function moneyLines(to: string = today()): Promise<MoneyLine[]> {
   const lines: MoneyLine[] = [];
   const push = (l: Omit<MoneyLine, "at"> & { at?: number }) => lines.push({ at: 0, ...l });
 
-  const [sales, receipts, deposits, purchases, expenses, vouchers, runs, advances, exits, partsSales] = await Promise.all([
+  const [sales, receipts, deposits, purchases, expenses, vouchers, runs, advances, exits, partsSales, supplierPays] = await Promise.all([
     Sale.find({ status: { $ne: "CANCELLED" }, "payments.0": { $exists: true } }).select("saleCode customer.name payments").lean(),
     LedgerEntry.find({ type: "PAYMENT", book: null, date: { $lte: end } }).select("date account paymentMode credit partyType party reference narration").lean(),
     SecurityDeposit.find({ type: { $in: ["RECEIVED", "REFUNDED"] }, mode: { $ne: "LEDGER" }, date: { $lte: end } }).select("type date mode amount reference partyType party narration").lean(),
@@ -199,6 +200,7 @@ export async function moneyLines(to: string = today()): Promise<MoneyLine[]> {
     AdvanceLoan.find({ "disbursement.date": { $lte: to } }).select("disbursement updatedAt amount kind code employeeName reason").lean(),
     Resignation.find({ "payment.date": { $lte: to } }).select("payment updatedAt settlement.net acceptedLwd employeeName").lean(),
     PartsSale.find({ status: { $ne: "CANCELLED" }, "payments.0": { $exists: true } }).select("saleCode customer.name payments").lean(),
+    SupplierEntry.find({ type: "PAYMENT", status: "ACTIVE", date: { $lte: to } }).populate("supplier", "name").select("code date createdAt account amount mode utr supplier narration").lean(),
   ]);
   const partyNames = await partyNameMap([...receipts, ...deposits] as any[]);
 
@@ -221,9 +223,14 @@ export async function moneyLines(to: string = today()): Promise<MoneyLine[]> {
   }
   for (const p of purchases as any[])
     for (const pay of p.payments || []) {
+      // set from a supplier payment / credit note: the cash moved on that entry (below)
+      if (pay.entry || pay.mode === "CREDIT_NOTE") continue;
       if (new Date(pay.date) > end) continue;
       push({ date: istDay(pay.date), at: +new Date(pay.date), account: String(pay.account || byMode(pay.mode)), inflow: 0, outflow: pay.amount, source: "Supplier payment", reference: `${p.purchaseCode} · inv ${p.invoiceNumber}`, party: p.supplier?.name || "", narration: pay.reference || pay.mode, href: `/purchases/${p._id}` });
     }
+  for (const sp of supplierPays as any[]) {
+    push({ date: sp.date, at: +new Date(sp.createdAt), account: String(sp.account), inflow: 0, outflow: sp.amount, source: "Supplier payment", reference: sp.code, party: sp.supplier?.name || "", narration: `${sp.mode}${sp.utr ? ` · ${sp.utr}` : ""}${sp.narration ? ` · ${sp.narration}` : ""}`, href: `/suppliers/${sp.supplier?._id || sp.supplier}` });
+  }
   for (const e of expenses as any[]) {
     push({ date: e.payment.date, at: +new Date(e.payment.at || e.updatedAt), account: String(e.payment.account), inflow: 0, outflow: e.total, source: `Expense · ${e.category}`, reference: e.code, party: e.vendor || "", narration: e.description });
   }
@@ -315,6 +322,11 @@ export async function profitAndLoss(from: string, to: string) {
     // stock that left without a sale: warranty replacements and write-offs
     ItemMovement.find({ at: { $gte: start, $lte: end }, type: { $in: ["REPLACEMENT_OUT", "STOCK_OUT", "SCRAP"] }, condition: "GOOD" }).select("type qty unitCost").lean(),
   ]);
+  // credit notes given by hand to partners (not cancelled), and credit notes received from suppliers
+  const [manualCn, supplierCn] = await Promise.all([
+    LedgerEntry.find({ type: "CREDIT_NOTE", book: null, cnKind: "MANUAL", reversedBy: { $in: [null, ""] }, date: { $gte: start, $lte: end } }).select("credit gstAmount").lean(),
+    SupplierEntry.find({ type: "CREDIT_NOTE", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
+  ]);
 
   // Revenue
   const retail = (sales as any[]).reduce((s, x) => s + x.priceBreakdown.exShowroom - (x.priceBreakdown.discount || 0), 0);
@@ -338,6 +350,7 @@ export async function profitAndLoss(from: string, to: string) {
     { head: "Accessories (lump sum on older invoices)", amount: accessories },
     { head: "Parts, accessories & batteries", amount: partsRevenue, note: `${vehicleItemLines.length + counterLines.length} line(s) on vehicle invoices and counter bills` },
     { head: "Less: short-delivery credit notes", amount: -returns },
+    { head: "Less: credit notes given to dealers / distributors (ex-GST)", amount: -manualCn.reduce((s: number, e: any) => s + e.credit - (e.gstAmount || 0), 0), note: manualCn.length ? `${manualCn.length} credit note(s)` : undefined },
   ];
   const totalRevenue = revenue.reduce((s, l) => s + l.amount, 0);
 
@@ -364,6 +377,8 @@ export async function profitAndLoss(from: string, to: string) {
     const row = otherIncome.find((r) => r.head === v.head) || (otherIncome.push({ head: v.head, amount: 0 }), otherIncome[otherIncome.length - 1]);
     row.amount += v.amount;
   }
+  const supplierCnValue = (supplierCn as any[]).reduce((s, e) => s + e.amount - (e.gstAmount || 0), 0);
+  if (supplierCnValue) otherIncome.push({ head: "Credit notes received from suppliers (ex-GST)", amount: supplierCnValue, note: `${supplierCn.length} credit note(s)` });
   const totalOtherIncome = otherIncome.reduce((s, l) => s + l.amount, 0);
 
   // Expenses
@@ -762,6 +777,15 @@ export async function outstandingReport() {
     const k = String(p.supplier?._id || p.supplier);
     const row = bySupplier.get(k) || { supplier: k, name: p.supplier?.name || "Supplier", entries: [] as any[] };
     row.entries.push({ date: p.invoiceDate, debit: p.totalAmount, credit: (p.payments || []).reduce((s: number, x: any) => s + x.amount, 0) });
+    bySupplier.set(k, row);
+  }
+  // opening balances owed before the software count like a bill
+  const openings = await SupplierEntry.find({ type: "OPENING", status: "ACTIVE" }).populate("supplier", "name").lean();
+  for (const o of openings as any[]) {
+    if (o.amount - (o.settled || 0) <= 0) continue;
+    const k = String(o.supplier?._id || o.supplier);
+    const row = bySupplier.get(k) || { supplier: k, name: o.supplier?.name || "Supplier", entries: [] as any[] };
+    row.entries.push({ date: new Date(`${o.date}T12:00:00+05:30`), debit: o.amount, credit: o.settled || 0 });
     bySupplier.set(k, row);
   }
   const payables = [...bySupplier.values()].map((r) => ({ supplier: r.supplier, name: r.name, invoices: r.entries.length, ...ageing(r.entries, now) })).filter((r) => r.total > 0);

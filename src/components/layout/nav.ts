@@ -85,6 +85,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Record a Sale", href: "/sales/new", icon: PlusCircle, permission: "sales.create" },
       { title: "Parts & Accessories Sale", href: "/parts-sales", icon: ShoppingBasket, permission: "parts.sell", audience: "staff" },
       { title: "Battery Service", href: "/battery-service", icon: BatteryCharging, permission: "parts.sell", audience: "staff" },
+      { title: "Warranty", href: "/warranty", icon: ShieldCheck, permission: ["warranty.view", "warranty.manage"] },
     ],
   },
   {
@@ -111,6 +112,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Delivery Orders", href: "/dispatch", icon: Truck, permission: "dispatch.view", audience: "staff" },
       { title: "Goods Receipts (GRN)", href: "/grn", icon: ClipboardCheck, permission: ["dispatch.view", "grn.record"], audience: "staff" },
       { title: "Dealer Payments", href: "/payments", icon: IndianRupee, permission: ["ledger.view", "accounts.view"], audience: "staff" },
+      { title: "Supplier Payments", href: "/supplier-payments", icon: Factory, permission: "accounts.view", audience: "staff" },
       { title: "Business Network", href: "/network", icon: GitFork, permission: "network.view", audience: "staff" },
       { title: "Distributors", href: "/distributors", icon: Building2, permission: "distributor.view", audience: "staff" },
       { title: "Partner Targets", href: "/targets", icon: Target, permission: ["portal.access", "network.view"], audience: "staff" },
@@ -176,6 +178,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Bank & Cash Transfers", href: "/accounts/transfers", icon: Landmark, permission: "accounts.view", audience: "staff" },
       { title: "Cash Handover", href: "/accounts/handover", icon: KeyRound, permission: ["accounts.view", "payment.approve"], audience: "staff" },
       { title: "Outstanding", href: "/accounts/outstanding", icon: Scale, permission: "accounts.view", audience: "staff" },
+      { title: "Credit Notes", href: "/accounts/credit-notes", icon: ReceiptText, permission: ["accounts.view", "ledger.manage"], audience: "staff" },
       { title: "Budget vs Actual", href: "/accounts/budget", icon: PieChart, permission: "accounts.view", audience: "staff" },
     ],
   },

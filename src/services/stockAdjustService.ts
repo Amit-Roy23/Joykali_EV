@@ -8,7 +8,7 @@ import { Warehouse } from "@/models/Warehouse";
 import { withTransaction } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { rupeesToPaise } from "@/lib/money";
-import { generateFyCode, tempChassisTag } from "@/lib/codeGenerator";
+import { generateFyCode } from "@/lib/codeGenerator";
 import { guardWarehouse, loadItem, moveStock } from "./itemService";
 import { mainWarehouse } from "./warehouseService";
 
@@ -174,14 +174,16 @@ export async function openingVehicles(user: JWTPayload, input: { warehouseId?: s
       chargerNumber: String(v?.chargerNumber || "").trim().toUpperCase() || undefined,
       color: String(v?.color || "").trim(),
     }))
-    // every field is optional: each row sent is one vehicle (a blank chassis gets a TBA tag)
+    // a row counts once anything is typed in it; the chassis number is then required
+    .filter((v) => v.chassisNumber || v.motorNumber || v.batteryNumber || v.chargerNumber || v.color)
     .map((v) => ({ ...v, color: v.color || "Not stated" }));
   if (!list.length) throw new AdjustError("Add at least one vehicle");
   if (list.length > 500) throw new AdjustError("Up to 500 vehicles at a time");
   list.forEach((v, i) => {
     const n = `Row ${i + 1}`;
-    if (v.chassisNumber && /^TBA-/.test(v.chassisNumber)) throw new AdjustError(`${n}: leave the chassis blank instead of typing a TBA tag`);
-    if (v.chassisNumber && !/^[A-Z0-9-]{5,25}$/.test(v.chassisNumber)) throw new AdjustError(`${n}: chassis number must be 5–25 letters / numbers`);
+    if (!v.chassisNumber) throw new AdjustError(`${n}: enter the chassis number`);
+    if (/^TBA-/.test(v.chassisNumber)) throw new AdjustError(`${n}: type the real chassis number`);
+    if (!/^[A-Z0-9-]{5,25}$/.test(v.chassisNumber)) throw new AdjustError(`${n}: chassis number must be 5–25 letters / numbers`);
   });
   const ch = list.map((v) => v.chassisNumber).filter(Boolean);
   const dup = ch.find((c, i) => ch.indexOf(c) !== i);
@@ -193,7 +195,7 @@ export async function openingVehicles(user: JWTPayload, input: { warehouseId?: s
   await withTransaction(async (session) => {
     for (const v of list) {
       const [veh] = await Vehicle.create(
-        [{ ...v, chassisNumber: v.chassisNumber || (await tempChassisTag(session)), model: model._id, status: "IN_STOCK", currentLocationType: "WAREHOUSE", warehouse: w._id, openingCost: cost, openingDate: day }],
+        [{ ...v, chassisNumber: v.chassisNumber, model: model._id, status: "IN_STOCK", currentLocationType: "WAREHOUSE", warehouse: w._id, openingCost: cost, openingDate: day }],
         { session }
       );
       await StockMovement.create(

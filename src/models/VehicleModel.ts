@@ -19,6 +19,8 @@ export interface IVehicleModel extends Document {
   /** Battery item that comes with this model (taken into stock when a vehicle is sold without it). */
   batteryItem?: mongoose.Types.ObjectId | null;
   rateHistory?: RateChange[];
+  /** Warranty given to the customer, in months from the sale date (0 = none). kmLimit 0 = no km limit. */
+  warranty?: { vehicleMonths: number; motorMonths: number; batteryMonths: number; chargerMonths: number; controllerMonths: number; kmLimit: number };
   hsnCode: string;
   isActive: boolean;
   createdBy?: mongoose.Types.ObjectId;
@@ -49,6 +51,14 @@ const VehicleModelSchema = new Schema<IVehicleModel>(
     hsnCode: { type: String, required: true, default: "870380" },
     batteryItem: { type: Schema.Types.ObjectId, ref: "Item", default: null },
     rateHistory: { type: [RateChangeSchema], default: [] },
+    warranty: {
+      vehicleMonths: { type: Number, default: 12, min: 0, max: 120 },
+      motorMonths: { type: Number, default: 24, min: 0, max: 120 },
+      batteryMonths: { type: Number, default: 36, min: 0, max: 120 },
+      chargerMonths: { type: Number, default: 12, min: 0, max: 120 },
+      controllerMonths: { type: Number, default: 12, min: 0, max: 120 },
+      kmLimit: { type: Number, default: 0, min: 0 },
+    },
     isActive: { type: Boolean, default: true, index: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
     updatedBy: { type: Schema.Types.ObjectId, ref: "User" },

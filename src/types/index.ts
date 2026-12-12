@@ -132,7 +132,10 @@ export type Permission =
   | "price.manage"
   | "parts.sell"
   // Approve payment / fund-transfer requests before the cashier pays
-  | "payment.approve";
+  | "payment.approve"
+  // Warranty register and claims (view: own sales / own dealers; manage: update claims)
+  | "warranty.view"
+  | "warranty.manage";
 
 export type VehicleCategory =
   | "2W"

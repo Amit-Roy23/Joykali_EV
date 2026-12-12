@@ -4,7 +4,7 @@ import { useSession } from "@/components/layout/session";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, PlusCircle, Layers, BatteryCharging, Gauge, Pencil } from "lucide-react";
-import { ModelEditModal } from "@/components/modelEdit";
+import { ModelEditModal, WarrantyFields } from "@/components/modelEdit";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -29,6 +29,7 @@ export default function VehicleModelsPage() {
     sellingPrice: 85000,
     gstRate: 5,
     hsnCode: "870380",
+    warranty: { vehicleMonths: 12, motorMonths: 24, batteryMonths: 36, chargerMonths: 12, controllerMonths: 12, kmLimit: 0 } as any,
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -135,6 +136,10 @@ export default function VehicleModelsPage() {
                     </div>
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-500" data-warranty>
+                  Warranty: vehicle {m.warranty?.vehicleMonths ?? 12}m · motor {m.warranty?.motorMonths ?? 24}m · battery {m.warranty?.batteryMonths ?? 36}m · charger {m.warranty?.chargerMonths ?? 12}m
+                  {m.warranty?.kmLimit ? ` · up to ${m.warranty.kmLimit} km` : ""}
+                </p>
 
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                   <div>
@@ -257,6 +262,11 @@ export default function VehicleModelsPage() {
                 className="mt-1"
               />
             </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Customer warranty</p>
+            <WarrantyFields idPrefix="nm-w" value={form.warranty} onChange={(w) => setForm({ ...form, warranty: w })} />
           </div>
 
           <div className="flex justify-end gap-2 pt-3">

@@ -1,3 +1,5 @@
+import { vehicleWarehouseCond, warehouseAccess } from "@/services/warehouseService";
+import { fseDealerIds } from "@/lib/partyAccess";
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/db";
@@ -29,19 +31,21 @@ export async function GET(req: NextRequest) {
     if (role === "FEC" || role === "OUTLET") {
       const me: any = await User.findById(uid).lean();
       outletId = me?.outlet || null;
-      dealerFilter = role === "FEC" && me?.dealer ? { _id: me.dealer } : { _id: null };
+      dealerFilter = role === "FEC" ? { status: "ACTIVE", _id: { $in: await fseDealerIds(uid) } } : { _id: null };
       sellerFilter = role === "OUTLET" && outletId ? { status: "ACTIVE", $or: [{ _id: uid }, { outlet: outletId, role: "FEC" }] } : { _id: uid };
     } else if (role === "ASM") {
       dealerFilter = { status: "ACTIVE", assignedASM: uid };
       sellerFilter = { _id: { $in: [uid, ...(await getTeamUserIds(uid))] }, status: "ACTIVE" };
     }
 
+    const allowedWh = await warehouseAccess(auth.user);
     const dealers = await Dealer.find(dealerFilter).select("name city dealerCode").sort({ name: 1 }).lean();
     const sources: Record<string, any>[] =
       role === "OUTLET"
         ? [{ status: "AT_OUTLET", currentLocationOutlet: outletId || null }]
         : [
-            { status: "IN_STOCK" },
+            // a person limited to some warehouses sells only from those
+            { status: "IN_STOCK", ...(allowedWh ? await vehicleWarehouseCond(allowedWh) : {}) },
             { status: "ALLOCATED_TO_DEALER", currentLocationDealer: { $in: dealers.map((d: any) => d._id) } },
             ...(outletId ? [{ status: "AT_OUTLET", currentLocationOutlet: outletId }] : []),
           ];
