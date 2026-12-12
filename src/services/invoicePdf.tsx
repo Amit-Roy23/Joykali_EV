@@ -400,7 +400,7 @@ const vehicleSpec = (m: any, withoutBattery = false) => {
 };
 
 /** Retail vehicle sale (with any accessories / parts on the same bill). */
-export function retailInvoiceData(company: CompanyProfile, sale: any): GstInvoiceData {
+export function retailInvoiceData(company: CompanyProfile, sale: any, warranty?: any): GstInvoiceData {
   const v = sale.vehicle || {};
   const m = v.model || {};
   const pb = sale.priceBreakdown || {};
@@ -461,9 +461,17 @@ export function retailInvoiceData(company: CompanyProfile, sale: any): GstInvoic
     rows,
     interState: stateCode !== company.stateCode,
     extras,
+    remarks: warranty?.parts?.length && sale.status !== "CANCELLED" ? [warrantyLine(warranty)] : undefined,
     signLeft: "Customer's signature",
     footer: sale.status === "CANCELLED" ? "CANCELLED INVOICE — not valid for any purpose." : undefined,
   };
+}
+
+const PART_NAME: Record<string, string> = { VEHICLE: "Vehicle", MOTOR: "Motor", BATTERY: "Battery", CHARGER: "Charger", CONTROLLER: "Controller" };
+/** "Warranty from 12 Dec 2026: Vehicle 12 months (till 11 Dec 2027), Motor 24 months …" */
+function warrantyLine(w: any) {
+  const parts = w.parts.map((p: any) => `${PART_NAME[p.part] || p.part} ${p.months} months (till ${fmtDate(p.until)})`).join(", ");
+  return `Warranty from the date of sale: ${parts}${w.kmLimit ? `, or ${Number(w.kmLimit).toLocaleString("en-IN")} km, whichever is earlier` : ""}. Keep this invoice for warranty claims.`;
 }
 
 /** Parts / accessories / battery counter sale. */

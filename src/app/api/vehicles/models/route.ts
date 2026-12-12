@@ -54,7 +54,17 @@ export async function POST(req: NextRequest) {
       return errorResponse("A model with this name and variant already exists", 400);
     }
 
+    let warranty: any;
+    if (body.warranty !== undefined) {
+      const { normaliseWarranty } = await import("@/services/warrantyService");
+      try {
+        warranty = normaliseWarranty(body.warranty);
+      } catch (e: any) {
+        return errorResponse(e.message, 400);
+      }
+    }
     const model = await VehicleModel.create({
+      warranty,
       name: data.name.trim(),
       variant: data.variant.trim(),
       category: data.category,

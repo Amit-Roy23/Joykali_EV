@@ -53,3 +53,5 @@ export * from "./TerritoryAssignment";
 export * from "./PayoutPlan";
 export * from "./NoDues";
 export * from "./SystemState";
+export * from "./SupplierEntry";
+export * from "./Warranty";

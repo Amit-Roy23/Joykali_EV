@@ -350,6 +350,11 @@ async function main() {
     );
     fecs.push({ user, skill: f.skill, dealer: dealers[f.dealer] });
   }
+  // each company dealer is looked after by one FSE (the first of the two posted there)
+  for (const d of dealers) {
+    const fse = fecs.find((f) => String(f.dealer._id) === String(d._id));
+    if (fse) await Dealer.updateOne({ _id: d._id }, { $set: { assignedFSE: fse.user._id } });
+  }
 
   // ------------------------------------------------------- suppliers / models
   console.log("• Suppliers & vehicle catalogue");

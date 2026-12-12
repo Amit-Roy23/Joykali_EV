@@ -32,6 +32,7 @@ export async function GET(
     const scope = await getScopeFilter(auth.user, "dealers");
     const dealer = await Dealer.findOne({ $and: [{ _id: id }, scope] })
       .populate("assignedASM", "name employeeCode")
+      .populate("assignedFSE", "name employeeCode")
       .populate("recruitedBy", "name employeeCode role")
       .lean();
 
@@ -110,8 +111,17 @@ export async function PUT(
       if (!["PENDING", "ACTIVE", "INACTIVE"].includes(body.status)) return errorResponse("Invalid status", 400);
       dealer.status = body.status;
     }
-    if (body.assignedASM !== undefined) {
-      dealer.assignedASM = body.assignedASM ? new mongoose.Types.ObjectId(body.assignedASM) : null;
+    // the area manager and the FSE who look after this dealer (an FSE sees only their own dealers)
+    for (const [field, role, label] of [["assignedASM", "ASM", "ASM"], ["assignedFSE", "FEC", "FSE"]] as const) {
+      if (body[field] === undefined) continue;
+      if (!body[field]) {
+        (dealer as any)[field] = null;
+        continue;
+      }
+      if (!mongoose.isValidObjectId(body[field])) return errorResponse(`Choose the ${label}`, 400);
+      const who: any = await User.findById(body[field]).select("role status").lean();
+      if (!who || who.role !== role || who.status !== "ACTIVE") return errorResponse(`Choose an active ${label}`, 400);
+      (dealer as any)[field] = new mongoose.Types.ObjectId(body[field]);
     }
     const prevRecruiter = dealer.recruitedBy ? String(dealer.recruitedBy) : null;
     if (body.recruitedBy !== undefined) dealer.recruitedBy = await resolveRecruiter(body.recruitedBy);

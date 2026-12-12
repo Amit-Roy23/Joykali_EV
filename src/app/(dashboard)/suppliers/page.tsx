@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { EmptyState, PageHeader, Skeleton } from "@/components/ui/kit";
 import { api, Notice } from "@/components/workflow";
 import { DeleteButton } from "@/components/crud";
+import Link from "next/link";
 
 const EMPTY = { name: "", gstin: "", contactPerson: "", phone: "", email: "", address: "", city: "Kolkata", state: "West Bengal" };
 
@@ -73,7 +74,15 @@ export default function SuppliersPage() {
               <TableBody>
                 {shown.map((s) => (
                   <TableRow key={s._id} data-supplier={s.name}>
-                    <TableCell className="font-semibold">{s.name}</TableCell>
+                    <TableCell className="font-semibold">
+                      {can("accounts.view") ? (
+                        <Link href={`/suppliers/${s._id}`} className="text-brand-700 hover:underline">
+                          {s.name}
+                        </Link>
+                      ) : (
+                        s.name
+                      )}
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{s.gstin || "—"}</TableCell>
                     <TableCell className="text-xs">
                       {s.contactPerson}

@@ -12,6 +12,7 @@ const FEC_BASE: Permission[] = [
   "payslip.view.own",
   "payslip.download",
   "employee.view",
+  "warranty.view",
 ];
 const ASM_BASE: Permission[] = [
   ...FEC_BASE,
@@ -70,10 +71,11 @@ const BH_BASE: Permission[] = [
   "price.manage",
   "parts.sell",
   "payment.approve",
+  "warranty.manage",
 ];
 const MP_BASE: Permission[] = [...BH_BASE, "sales.cancel", "purchase.manage", "payroll.lock", "audit.view", "accounts.manage"];
 
-const PARTNER_BASE: Permission[] = ["portal.access", "order.view", "order.create", "dispatch.view", "grn.record", "ledger.view"];
+const PARTNER_BASE: Permission[] = ["portal.access", "order.view", "order.create", "dispatch.view", "grn.record", "ledger.view", "warranty.view"];
 
 const uniq = (list: Permission[]) => [...new Set(list)];
 
@@ -127,6 +129,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "warehouse.view",
     // enters supplier purchase invoices into any warehouse
     "purchase.create",
+    "warranty.view",
   ],
   // Store / warehouse in-charge: stock, transfers and loading for their warehouse.
   STORE_MANAGER: [
@@ -145,6 +148,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     // purchase entry, parts counter and battery service — for the warehouses they run only
     "purchase.create",
     "parts.sell",
+    // service desk: warranty register and claims
+    "warranty.view",
+    "warranty.manage",
   ],
   // General staff — clerk, personal assistant, driver, office boy: their own HR only.
   STAFF: ["hr.self", "payslip.view.own", "payslip.download"],
@@ -322,10 +328,10 @@ export async function getScopeFilter(
     if (user.role === "ASM") {
       return { assignedASM: userObjectId };
     }
-    // FEC sees assigned dealer if any
-    const currentUser = await User.findById(userObjectId).lean();
-    if (currentUser?.dealer) {
-      return { _id: currentUser.dealer };
+    // FSE: only their own dealers, never another FSE's
+    if (user.role === "FEC") {
+      const { fseDealerIds } = await import("./partyAccess");
+      return { _id: { $in: await fseDealerIds(userObjectId) } };
     }
     return { _id: null };
   }
@@ -343,7 +349,11 @@ export async function getScopeFilter(
 
   if (resource === "inventory") {
     if (["BUSINESS_HEAD", "ASM", "MANAGING_PARTNER", "ADMIN", "ACCOUNTANT", "STORE_MANAGER"].includes(user.role)) {
-      return {};
+      // Admin can limit a person (e.g. an ASM) to some warehouses: warehouse stock outside them is hidden
+      const { warehouseAccess, vehicleWarehouseCond } = await import("@/services/warehouseService");
+      const allowed = await warehouseAccess(user);
+      if (!allowed) return {};
+      return { $or: [{ currentLocationType: { $ne: "WAREHOUSE" } }, { currentLocationType: "WAREHOUSE", ...(await vehicleWarehouseCond(allowed)) }] };
     }
     // FEC sees warehouse and their own dealer inventory
     const currentUser = await User.findById(userObjectId).lean();

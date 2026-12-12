@@ -1,3 +1,4 @@
+import { User } from "@/models/User";
 import { NextRequest } from "next/server";
 import { creditSummaries } from "@/services/creditService";
 import { requestCreditChange } from "@/services/orderService";
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
 
     const dealers = await Dealer.find(query)
       .populate("assignedASM", "name employeeCode")
+      .populate("assignedFSE", "name employeeCode")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -108,6 +110,16 @@ export async function POST(req: NextRequest) {
 
     const data = parseResult.data;
     const recruitedBy = await resolveRecruiter(body.recruitedBy);
+    // the FSE who looks after the dealer: as chosen, else the FSE who appointed it
+    let assignedFSE: any = null;
+    for (const cand of [body.assignedFSE, recruitedBy]) {
+      if (!cand || !mongoose.isValidObjectId(String(cand))) continue;
+      const who: any = await User.findById(cand).select("role status").lean();
+      if (who?.role === "FEC" && who.status === "ACTIVE") {
+        assignedFSE = new mongoose.Types.ObjectId(String(cand));
+        break;
+      }
+    }
     const dealerCode = await generateDealerCode();
 
     const dealer = await Dealer.create({
@@ -125,6 +137,7 @@ export async function POST(req: NextRequest) {
       creditLimit: 0, // set only through an approved credit request
       creditDays: Math.min(180, Math.max(0, Number(body.creditDays ?? 30))),
       assignedASM: data.assignedASM ? new mongoose.Types.ObjectId(data.assignedASM) : null,
+      assignedFSE,
       recruitedBy,
       status: data.status || "ACTIVE",
       onboardingDate: new Date(),

@@ -60,7 +60,7 @@ export function DistributorDetail({ id, portal = false }: { id: string; portal?:
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-4">
-          <LedgerCard partyType="distributor" partyId={d._id} title={portal ? "My account statement" : "Account ledger"} />
+          <LedgerCard partyType="distributor" partyId={d._id} partyName={d.name} creditNotes={!d.parent} title={portal ? "My account statement" : "Account ledger"} />
           <Card>
             <CardHeader>
               <CardTitle>Recent orders</CardTitle>

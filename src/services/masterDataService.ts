@@ -1,5 +1,4 @@
 import { isTempChassis } from "@/lib/vehicleNo";
-import { tempChassisTag } from "@/lib/codeGenerator";
 import mongoose from "mongoose";
 import { JWTPayload, Permission } from "@/types";
 import { hasPermission, canManageRole } from "@/lib/rbac";
@@ -350,9 +349,7 @@ export async function updateVehicleDetails(user: JWTPayload, id: string, input: 
     const c = t(input.chassisNumber).toUpperCase();
     if (sold && !isTempChassis(v.chassisNumber)) throw new RecordError("A sold vehicle's chassis number cannot be changed — it is on the customer's invoice", 409);
     if (!c) {
-      // clearing the chassis puts the temporary tag back
-      if (sold) throw new RecordError("Enter the chassis number");
-      if (!isTempChassis(v.chassisNumber)) v.chassisNumber = await tempChassisTag();
+      throw new RecordError("The chassis number is required");
     } else {
       if (/^TBA-/.test(c)) throw new RecordError("Type the real chassis number (TBA tags are given by the system)");
       if (!/^[A-Z0-9-]{5,25}$/.test(c)) throw new RecordError("Chassis number: 5–25 letters / numbers");

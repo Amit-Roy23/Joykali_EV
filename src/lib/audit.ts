@@ -53,7 +53,10 @@ export interface LogAuditParams {
     | "STOCK"
     | "PARTS_SALE"
     | "BATTERY_JOB"
-    | "PRICE";
+    | "PRICE"
+    | "WARRANTY"
+    | "CREDIT_NOTE"
+    | "SUPPLIER_PAYMENT";
   resourceId?: string;
   before?: any;
   after?: any;

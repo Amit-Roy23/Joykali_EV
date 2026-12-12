@@ -1,6 +1,7 @@
 "use client";
 
 import { ReceiptForm } from "@/components/payments";
+import { PartnerCreditNoteForm } from "@/components/supplierAccounts";
 import React, { useCallback, useEffect, useState } from "react";
 import { BookOpen, IndianRupee, Loader2, Pencil } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -132,11 +133,14 @@ export function CreditPanel({ partyType, partyId }: { partyType: PT; partyId: st
 /* ------------------------------------------------------------------ */
 /* Account ledger with payment recording                               */
 /* ------------------------------------------------------------------ */
-export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { partyType: PT; partyId: string; title?: string }) {
+export function LedgerCard({ partyType, partyId, title = "Account ledger", partyName = "", creditNotes = true }: { partyType: PT; partyId: string; title?: string; partyName?: string; creditNotes?: boolean }) {
   const { can } = useSession();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [cnOpen, setCnOpen] = useState(false);
+  const [cnReasons, setCnReasons] = useState<string[]>([]);
+  const [cnMsg, setCnMsg] = useState<string | null>(null);
   const [form, setForm] = useState({ amount: "", mode: "BANK", reference: "", date: "", narration: "" });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -181,12 +185,28 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { p
           </CardDescription>
         </div>
         {can("ledger.manage") && (
-          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-            <IndianRupee className="h-3.5 w-3.5" /> Record payment
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+              <IndianRupee className="h-3.5 w-3.5" /> Record payment
+            </Button>
+            {creditNotes && (
+              <Button
+                size="sm"
+                variant="outline"
+                id="give-credit-note"
+                onClick={() => {
+                  if (!cnReasons.length) api<any>("/api/credit-notes?reasons=1").then((r) => setCnReasons(r.reasons?.partner || [])).catch(() => {});
+                  setCnOpen(true);
+                }}
+              >
+                Credit note
+              </Button>
+            )}
+          </div>
         )}
       </CardHeader>
       {error && <Notice className="mx-5 mb-4">{error}</Notice>}
+      {cnMsg && <Notice tone="success" className="mx-5 mb-4">{cnMsg}</Notice>}
       {!data ? (
         <Skeleton className="mx-5 mb-5 h-32" />
       ) : data.entries.length === 0 ? (
@@ -221,6 +241,17 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { p
         </Table>
       )}
       <ReceiptForm open={open} onClose={() => setOpen(false)} onSaved={load} party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: "" }} />
+      <PartnerCreditNoteForm
+        open={cnOpen}
+        onClose={() => setCnOpen(false)}
+        onSaved={(m) => {
+          setCnOpen(false);
+          setCnMsg(m);
+          load();
+        }}
+        party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: partyName }}
+        reasons={cnReasons}
+      />
     </Card>
   );
 }

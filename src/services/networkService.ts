@@ -18,7 +18,7 @@ import { withTransaction } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { hasPermission } from "@/lib/rbac";
-import { myParty, PartyType } from "@/lib/partyAccess";
+import { myParty, PartyType, fseDealerIds } from "@/lib/partyAccess";
 import { documentTotals } from "@/lib/gstDocs";
 import { rupeesToPaise } from "@/lib/money";
 import {
@@ -149,6 +149,10 @@ export async function canActOnParty(user: JWTPayload, type: PartyType, id: any) 
       // ASMs reach the parties assigned to them and everything below those.
       const top = await topAncestor(type, doc);
       if (!same(top.doc.assignedASM, user.userId)) return { ok: false as const, doc, as: null };
+    }
+    if (user.role === "FEC") {
+      // an FSE reaches only their own dealers
+      if (type !== "DEALER" || !(await fseDealerIds(user.userId)).some((d) => same(d, id))) return { ok: false as const, doc, as: null };
     }
     return { ok: true as const, doc, as: "STAFF" as const };
   }
@@ -762,6 +766,12 @@ export async function createPartnerSale(user: JWTPayload, input: PartnerSaleInpu
       })),
       { session, ordered: true }
     );
+
+    // Retail sale to a customer: warranty card for each vehicle.
+    if (!buyer) {
+      const { warrantiesForPartnerSale } = await import("./warrantyService");
+      await warrantiesForPartnerSale(session ?? null, doc);
+    }
 
     if (buyer) {
       await LedgerEntry.create(

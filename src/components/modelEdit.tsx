@@ -10,6 +10,31 @@ import { useSession } from "@/components/layout/session";
 import { api, Notice, rupees } from "@/components/workflow";
 import { RateHistory } from "@/components/items";
 
+const WARRANTY_DEFAULT = { vehicleMonths: 12, motorMonths: 24, batteryMonths: 36, chargerMonths: 12, controllerMonths: 12, kmLimit: 0 };
+const WARRANTY_FIELDS: Array<[keyof typeof WARRANTY_DEFAULT, string]> = [
+  ["vehicleMonths", "Vehicle (months)"],
+  ["motorMonths", "Motor (months)"],
+  ["batteryMonths", "Battery (months)"],
+  ["chargerMonths", "Charger (months)"],
+  ["controllerMonths", "Controller (months)"],
+  ["kmLimit", "Km limit (0 = none)"],
+];
+
+/** Warranty periods given to customers for a model; copied onto each sale's warranty card. */
+export function WarrantyFields({ value, onChange, disabled, idPrefix = "w" }: { value: any; onChange: (v: any) => void; disabled?: boolean; idPrefix?: string }) {
+  const v = { ...WARRANTY_DEFAULT, ...(value || {}) };
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {WARRANTY_FIELDS.map(([k, label]) => (
+        <div key={k} className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-${k}`}>{label}</Label>
+          <Input id={`${idPrefix}-${k}`} disabled={disabled} inputMode="numeric" value={String(v[k] ?? "")} onChange={(e) => onChange({ ...v, [k]: e.target.value.replace(/[^\d]/g, "") })} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const R = (p?: number | null) => (p ? String(p / 100) : "");
 const FALLBACK: Record<string, number> = { superDistributorRupees: 0.85, distributorRupees: 0.88, dealerRupees: 0.92, subDealerRupees: 0.95 };
 
@@ -41,6 +66,7 @@ export function ModelEditModal({ model, onClose, onSaved }: { model: any; onClos
         gstRate: m.gstRate,
         hsnCode: m.hsnCode,
         rateNote: "",
+        warranty: { ...WARRANTY_DEFAULT, ...(m.warranty || {}) },
       });
     });
     api<any[]>("/api/items?category=BATTERY").then(setBatteries).catch(() => {});
@@ -126,6 +152,11 @@ export function ModelEditModal({ model, onClose, onSaved }: { model: any; onClos
               <input type="checkbox" disabled={!canEdit} checked={!!f.isActive} onChange={(e) => setF({ ...f, isActive: e.target.checked })} />
               Active
             </label>
+          </div>
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Customer warranty</p>
+            <WarrantyFields idPrefix="me-w" disabled={!canEdit} value={f.warranty} onChange={(w) => setF({ ...f, warranty: w })} />
+            <p className="mt-1.5 text-[11px] text-slate-500">Starts on the sale date. A change applies to vehicles sold from now on; warranty cards already given stay as they were.</p>
           </div>
           <div className="mt-4">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">

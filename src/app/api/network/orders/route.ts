@@ -1,3 +1,4 @@
+import { fseDealerIds } from "@/lib/partyAccess";
 import { NextRequest } from "next/server";
 import { connectToDatabase } from "@/lib/db";
 import { authenticateAndAuthorize, errorResponse, failure, isValidId, jsonResponse } from "@/lib/apiHelper";
@@ -23,6 +24,10 @@ export async function GET(req: NextRequest) {
       q = side === "buyer" ? asBuyer : side === "seller" ? asSeller : { $or: [asBuyer, asSeller] };
     } else if (!(await hasPermission(auth.user.role, "network.view"))) {
       return errorResponse("Forbidden", 403);
+    } else if (auth.user.role === "FEC") {
+      // an FSE sees only their own dealers' orders
+      const own = await fseDealerIds(auth.user.userId);
+      q = { $or: [{ buyerType: "DEALER", buyer: { $in: own } }, { sellerType: "DEALER", seller: { $in: own } }] };
     }
     return jsonResponse(await NetworkOrder.find(q).sort({ createdAt: -1 }).limit(200).lean());
   } catch (e) {

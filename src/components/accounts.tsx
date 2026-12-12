@@ -38,6 +38,7 @@ const TABS = [
   { href: "/accounts/handover", label: "Cash handover", perm: "accounts.view" },
   { href: "/accounts/outstanding", label: "Outstanding", perm: "accounts.view" },
   { href: "/accounts/budget", label: "Budget vs actual", perm: "accounts.view" },
+  { href: "/accounts/credit-notes", label: "Credit notes", perm: "accounts.view" },
 ];
 
 export function AccountsTabs() {

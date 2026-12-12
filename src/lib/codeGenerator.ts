@@ -188,6 +188,10 @@ export const FY_SERIES = {
   PAYMENT_REQUEST: "JKRQ",
   CASH_HANDOVER: "JKCH",
   NO_DUES: "JKND",
+  SUPPLIER_PAYMENT: "JKSPY",
+  SUPPLIER_CREDIT_NOTE: "JKSCN",
+  SUPPLIER_OPENING: "JKSOB",
+  WARRANTY_CLAIM: "JKWC",
 } as const;
 
 export async function generateFyCode(

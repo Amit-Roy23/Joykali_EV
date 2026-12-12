@@ -22,6 +22,8 @@ export interface IDealer extends Document {
   state: string;
   gstin: string;
   assignedASM?: mongoose.Types.ObjectId | null;
+  /** The FSE who looks after this dealer. An FSE login sees only its own dealers. */
+  assignedFSE?: mongoose.Types.ObjectId | null;
   /** Employee (FSE / ASM) who appointed this partner — counted for recruitment incentives. */
   recruitedBy?: mongoose.Types.ObjectId | null;
   /** Approved credit limit in paise — covers consignment stock + open orders. Changes need BH + MP. */
@@ -53,6 +55,7 @@ const DealerSchema = new Schema<IDealer>(
     state: { type: String, required: true, trim: true },
     gstin: { type: String, required: true, uppercase: true, trim: true },
     assignedASM: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    assignedFSE: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
     recruitedBy: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
     creditLimit: { type: Number, required: true, default: 0 },
     creditDays: { type: Number, required: true, default: 30 },

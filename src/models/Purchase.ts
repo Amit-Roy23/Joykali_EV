@@ -27,6 +27,8 @@ export interface IPaymentRecord {
   /** Cash / bank account it was paid from (Accounts). */
   account?: mongoose.Types.ObjectId | null;
   byName?: string;
+  /** set from a supplier payment / credit note (Supplier account); its cash moves once, from there */
+  entry?: mongoose.Types.ObjectId | null;
 }
 
 export interface IPurchase extends Document {
@@ -69,11 +71,12 @@ const PaymentRecordSchema = new Schema<IPaymentRecord>(
   {
     amount: { type: Number, required: true },
     date: { type: Date, required: true, default: Date.now },
-    mode: { type: String, enum: ["CASH", "UPI", "BANK", "FINANCE"], required: true },
+    mode: { type: String, enum: ["CASH", "UPI", "BANK", "FINANCE", "CREDIT_NOTE", "ADVANCE"], required: true },
     reference: { type: String },
     notes: { type: String },
     account: { type: Schema.Types.ObjectId, ref: "MoneyAccount", default: null },
     byName: { type: String },
+    entry: { type: Schema.Types.ObjectId, ref: "SupplierEntry", default: null },
   },
   { _id: false }
 );

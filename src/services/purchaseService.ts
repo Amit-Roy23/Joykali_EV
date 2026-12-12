@@ -5,7 +5,7 @@ import { Supplier } from "@/models/Supplier";
 import { StockMovement } from "@/models/StockMovement";
 import { Item } from "@/models/Item";
 import { Warehouse } from "@/models/Warehouse";
-import { generatePurchaseCode, tempChassisTag } from "@/lib/codeGenerator";
+import { generatePurchaseCode } from "@/lib/codeGenerator";
 import { isTempChassis } from "@/lib/vehicleNo";
 import { rupeesToPaise } from "@/lib/money";
 import { withTransaction } from "@/lib/db";
@@ -84,7 +84,7 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
   }
   const whOf = (l: PurchaseLineItemInput) => lineWarehouses.get(String(l.warehouseId || headerWarehouse._id));
 
-  return await withTransaction(async (session) => {
+  const created = await withTransaction(async (session) => {
     const supplier = await Supplier.findById(input.supplier).session(session ?? null);
     if (!supplier) {
       throw new PurchaseError("Supplier not found");
@@ -102,14 +102,14 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
     let gstAmountPaise = 0;
     const formattedLineItems = [];
 
-    // Chassis / motor / battery numbers and the colour are optional. Those typed in must be valid and unique.
+    // The chassis number is required for every vehicle; motor / battery / charger numbers and the colour are optional.
     const allChassis: string[] = [];
-    for (const item of input.lineItems) {
+    for (const [li, item] of input.lineItems.entries()) {
       if ((item.kind || "VEHICLE") === "VEHICLE" && item.vehicles) {
-        for (const v of item.vehicles) {
+        for (const [ui, v] of item.vehicles.entries()) {
           const upper = String(v.chassisNumber || "").trim().toUpperCase();
-          if (!upper) continue;
-          if (isTempChassis(upper) || /^TBA-/.test(upper)) throw new PurchaseError(`${upper}: leave the chassis blank instead of typing a TBA tag`);
+          if (!upper) throw new PurchaseError(`Line ${li + 1}, unit ${ui + 1}: enter the chassis number`);
+          if (isTempChassis(upper) || /^TBA-/.test(upper)) throw new PurchaseError(`${upper}: type the real chassis number`);
           if (!/^[A-Z0-9-]{5,25}$/.test(upper)) throw new PurchaseError(`Chassis number ${upper}: 5–25 letters / numbers`);
           if (allChassis.includes(upper)) {
             throw new PurchaseError(`Duplicate chassis number in input: ${upper}`);
@@ -224,7 +224,7 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
           const createdVehicleDocs = await Vehicle.create(
             [
               {
-                chassisNumber: String(v.chassisNumber || "").trim().toUpperCase() || (await tempChassisTag(session)),
+                chassisNumber: String(v.chassisNumber || "").trim().toUpperCase(),
                 motorNumber: String(v.motorNumber || "").trim().toUpperCase(),
                 batteryNumber: String(v.batteryNumber || "").trim().toUpperCase(),
                 chargerNumber: v.chargerNumber?.trim().toUpperCase(),
@@ -261,6 +261,14 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
 
     return purchase;
   });
+  // an advance already paid to this supplier (or an unused credit note) is used on the new bill
+  try {
+    const { settleSupplier } = await import("./supplierService");
+    await settleSupplier(created.supplier);
+  } catch (e) {
+    console.error("supplier settle after purchase failed", e);
+  }
+  return (await Purchase.findById(created._id)) || created;
 }
 
 /** Warehouses the user may pick on a purchase entry (null = all). */

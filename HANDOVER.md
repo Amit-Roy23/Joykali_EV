@@ -124,14 +124,13 @@ not the demo password.
   two bills. A without-GST item cannot be added to a vehicle's GST invoice; bill it under Parts &
   Accessories Sale. Switching an item between GST and without-GST is a rate change (needs rate
   permission, kept in the rate history).
-- **Chassis, motor and battery numbers are optional** (purchase entry and opening stock). A vehicle
-  without a chassis number gets a temporary tag **TBA-000123** so it can still be picked, moved and
-  sold. Type the real number later on the vehicle's page (*Correct details*). After the sale, numbers
-  that were never recorded can still be filled in; a number already on the invoice cannot be changed.
-  Invoices print "Not recorded" instead of the tag.
-- **The colour is optional too** — nothing on a vehicle row is mandatory. A blank colour is saved as
-  "Not stated" and can be corrected later (until the vehicle is sold). In opening stock every row is
-  one vehicle, even a completely blank one.
+- **The chassis number is required** on every vehicle (purchase entry, opening stock, *Correct
+  details*). Motor, battery and charger numbers are optional: type them later on the vehicle's page
+  (*Correct details*); after the sale, numbers never recorded can still be filled in. Vehicles left
+  with an old temporary tag (TBA-…) from before must get their real chassis number before they can
+  be sold.
+- **The colour is optional** — a blank colour is saved as "Not stated" and can be corrected later
+  (until the vehicle is sold). In opening stock, a row counts once anything is typed in it.
 - **Every document type has its own tile** on Company Documents, a dealer's / distributor's KYC box and
   an employee's papers — required ones first (red while missing), the rest "not uploaded — tap to
   upload", and any type added under *Settings → Document types* appears there at once. Tap a tile to
@@ -143,6 +142,41 @@ not the demo password.
   caused ("This screen could not open"). If any screen still fails, the reason is recorded under
   *Settings → Audit log → Screen errors (from phones)*.
 - Every add, edit, delete and cancel is recorded in **Settings → Audit log**.
+
+## Supplier payments, credit notes, warranty, access
+
+- **Sign in with the employee ID** — staff type their ID (e.g. `JKE-FSE-0001`; `jkefse0001` also
+  works) or their email. The login page remembers the last ID on that phone.
+- **Supplier Payments** (Purchases menu) — *Pay supplier*: amount, from which cash/bank account,
+  NEFT/RTGS/IMPS/UPI/cheque and its UTR / cheque no. The payment is set against the oldest unpaid
+  bills (opening balance first); anything extra stays as an advance for the next bill. *Supplier
+  balances* shows what is owed to each supplier; click a supplier for its full statement (bills,
+  payments, credit notes, running balance), the unpaid bills and the **Opening** owed before the
+  software. A payment entered by mistake is **cancelled** (with a reason) — never deleted — and the
+  bills and the bank book go back as they were.
+- **Credit notes** (Accounts → Credit Notes) —
+  - *Given* to a dealer / distributor (defect, rate difference, scheme, goods returned…): from the
+    partner's page → *Account ledger → Credit note*, or the register. Their outstanding falls at once
+    and they are notified. A dealer under a distributor gets credit notes from that distributor.
+  - *Received* from a supplier: their credit note number and amount (with GST); it reduces what we
+    owe that supplier, like a payment.
+  - Both show in the P&L (ex-GST) and can be cancelled with a reason.
+- **Chassis number is required** on every purchase, opening stock row and vehicle edit, and a vehicle
+  cannot be sold until it has its real chassis number. Motor, battery, charger and colour stay optional.
+- **Warranty** (Sales menu) — set the periods on **Models & Pricing → model → Customer warranty**
+  (vehicle, motor, battery, charger, controller in months, optional km limit). Every vehicle sold to a
+  customer — by the company or by a dealer / distributor — gets a warranty card from the sale date;
+  the periods print on the invoice. Find a vehicle by chassis, motor/battery number, customer or
+  phone. *Log a claim* when a customer reports a problem: the app works out whether that part is still
+  covered on that day (and within the km). The service desk (Store manager, BH, MP, Admin) sends it to
+  the supplier, then marks it repaired / replaced (new serial number goes on the vehicle and card, the
+  end date does not restart) / no fault found, or rejects it with a reason. Cancelling the sale voids
+  the card. Dealers and distributors see and claim only for their own customers.
+- **FSE sees only their own dealers** — each dealer has an *FSE* (dealer page → Area Management, or
+  when adding the dealer). An FSE sees only the dealers assigned to them (or that they appointed while
+  no FSE is set), never another FSE's. Admin, MP and BH see all; an ASM sees the dealers of their area.
+- **ASM warehouse access** — **Employees → the ASM → Warehouse access**: tick the warehouses that
+  ASM may see and sell from. Nothing ticked = all warehouses.
 
 ## Speed — keep the database next to the server
 

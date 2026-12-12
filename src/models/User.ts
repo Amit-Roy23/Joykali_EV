@@ -19,6 +19,8 @@ export interface IUser extends Document {
   territories?: mongoose.Types.ObjectId[];
   /** For STORE_MANAGER logins: the warehouse they run. */
   warehouse?: mongoose.Types.ObjectId | null;
+  /** Warehouses this person may see stock of (set by Admin, e.g. for an ASM). Empty = all warehouses. */
+  warehouseAccess?: mongoose.Types.ObjectId[];
   /** Statutory numbers for PF / ESI returns. */
   uan?: string;
   esiNumber?: string;
@@ -67,6 +69,7 @@ const UserSchema = new Schema<IUser>(
     distributor: { type: Schema.Types.ObjectId, ref: "Distributor", default: null, index: true },
     outlet: { type: Schema.Types.ObjectId, ref: "Outlet", default: null, index: true },
     warehouse: { type: Schema.Types.ObjectId, ref: "Warehouse", default: null },
+    warehouseAccess: { type: [{ type: Schema.Types.ObjectId, ref: "Warehouse" }], default: [] },
     territories: { type: [{ type: Schema.Types.ObjectId, ref: "Territory" }], default: [], index: true },
     post: { type: Schema.Types.ObjectId, ref: "Post", default: null, index: true },
     uan: { type: String, trim: true, default: "" },

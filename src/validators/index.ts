@@ -113,8 +113,8 @@ export const PurchaseLineItemSchema = z.object({
   vehicles: z
     .array(
       z.object({
-        // optional — a vehicle without a chassis number gets a temporary TBA tag
-        chassisNumber: z.string().optional().default(""),
+        // the chassis number is required; motor / battery / charger / colour are optional
+        chassisNumber: z.string().trim().min(1, "Enter the chassis number for every vehicle"),
         motorNumber: z.string().optional().default(""),
         batteryNumber: z.string().optional().default(""),
         chargerNumber: z.string().optional(),
