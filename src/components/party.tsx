@@ -133,7 +133,7 @@ export function CreditPanel({ partyType, partyId }: { partyType: PT; partyId: st
 /* ------------------------------------------------------------------ */
 /* Account ledger with payment recording                               */
 /* ------------------------------------------------------------------ */
-export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { partyType: PT; partyId: string; title?: string }) {
+export function LedgerCard({ partyType, partyId, title = "Account ledger", partyName = "", creditNotes = true }: { partyType: PT; partyId: string; title?: string; partyName?: string; creditNotes?: boolean }) {
   const { can } = useSession();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +189,7 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { p
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
               <IndianRupee className="h-3.5 w-3.5" /> Record payment
             </Button>
-            {!data?.party?.supplierRef && (
+            {creditNotes && (
               <Button
                 size="sm"
                 variant="outline"
@@ -249,7 +249,7 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger" }: { p
           setCnMsg(m);
           load();
         }}
-        party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: data?.party?.name || "" }}
+        party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: partyName }}
         reasons={cnReasons}
       />
     </Card>
