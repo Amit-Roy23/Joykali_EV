@@ -10,7 +10,7 @@ import { Button, cn } from "@/components/ui/button";
 import { CreditMeter, dt, Notice, rupees, rupeesShort } from "@/components/workflow";
 import { TierBadge } from "@/components/network";
 
-const LEDGER_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", ADJUSTMENT: "Adjustment" };
+const LEDGER_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note", ADJUSTMENT: "Adjustment" };
 
 /** Home for every channel partner: super distributor, distributor, dealer, sub dealer. */
 export function PartnerDashboard({ data, header }: { data: any; header: React.ReactNode }) {

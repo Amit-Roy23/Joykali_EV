@@ -1,7 +1,7 @@
 "use client";
 
 import { ReceiptForm } from "@/components/payments";
-import { PartnerCreditNoteForm } from "@/components/supplierAccounts";
+import { PartnerCreditNoteForm, PartnerDebitNoteForm } from "@/components/supplierAccounts";
 import React, { useCallback, useEffect, useState } from "react";
 import { BookOpen, IndianRupee, Loader2, Pencil } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -133,13 +133,15 @@ export function CreditPanel({ partyType, partyId }: { partyType: PT; partyId: st
 /* ------------------------------------------------------------------ */
 /* Account ledger with payment recording                               */
 /* ------------------------------------------------------------------ */
+const notePartyOf = (partyType: PT, id: string, name: string) => ({ type: (partyType === "dealer" ? "DEALER" : "DISTRIBUTOR") as "DEALER" | "DISTRIBUTOR", id, name });
+
 export function LedgerCard({ partyType, partyId, title = "Account ledger", partyName = "", creditNotes = true }: { partyType: PT; partyId: string; title?: string; partyName?: string; creditNotes?: boolean }) {
   const { can } = useSession();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [cnOpen, setCnOpen] = useState(false);
-  const [cnReasons, setCnReasons] = useState<string[]>([]);
+  const [cnOpen, setCnOpen] = useState<"" | "CREDIT" | "DEBIT">("");
+  const [cnReasons, setCnReasons] = useState<{ partner: string[]; partnerDebit: string[] }>({ partner: [], partnerDebit: [] });
   const [cnMsg, setCnMsg] = useState<string | null>(null);
   const [form, setForm] = useState({ amount: "", mode: "BANK", reference: "", date: "", narration: "" });
   const [busy, setBusy] = useState(false);
@@ -167,7 +169,7 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger", party
     }
   };
 
-  const TYPE_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", ADJUSTMENT: "Adjustment" };
+  const TYPE_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note", ADJUSTMENT: "Adjustment" };
   return (
     <Card className="overflow-hidden">
       <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -180,7 +182,7 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger", party
                 {data.credit.overdue > 0 && <span className="text-rose-600"> · {rupees(data.credit.overdue)} overdue</span>}
               </>
             ) : (
-              "Invoices, payments and credit notes"
+              "Invoices, payments, credit and debit notes"
             )}
           </CardDescription>
         </div>
@@ -189,19 +191,21 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger", party
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
               <IndianRupee className="h-3.5 w-3.5" /> Record payment
             </Button>
-            {creditNotes && (
-              <Button
-                size="sm"
-                variant="outline"
-                id="give-credit-note"
-                onClick={() => {
-                  if (!cnReasons.length) api<any>("/api/credit-notes?reasons=1").then((r) => setCnReasons(r.reasons?.partner || [])).catch(() => {});
-                  setCnOpen(true);
-                }}
-              >
-                Credit note
-              </Button>
-            )}
+            {creditNotes &&
+              (["CREDIT", "DEBIT"] as const).map((k) => (
+                <Button
+                  key={k}
+                  size="sm"
+                  variant="outline"
+                  id={k === "CREDIT" ? "give-credit-note" : "give-debit-note"}
+                  onClick={() => {
+                    if (!cnReasons.partner.length) api<any>("/api/credit-notes?reasons=1").then((r) => setCnReasons({ partner: r.reasons?.partner || [], partnerDebit: r.reasons?.partnerDebit || [] })).catch(() => {});
+                    setCnOpen(k);
+                  }}
+                >
+                  {k === "CREDIT" ? "Credit note" : "Debit note"}
+                </Button>
+              ))}
           </div>
         )}
       </CardHeader>
@@ -242,15 +246,26 @@ export function LedgerCard({ partyType, partyId, title = "Account ledger", party
       )}
       <ReceiptForm open={open} onClose={() => setOpen(false)} onSaved={load} party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: "" }} />
       <PartnerCreditNoteForm
-        open={cnOpen}
-        onClose={() => setCnOpen(false)}
+        open={cnOpen === "CREDIT"}
+        onClose={() => setCnOpen("")}
         onSaved={(m) => {
-          setCnOpen(false);
+          setCnOpen("");
           setCnMsg(m);
           load();
         }}
-        party={{ type: partyType === "dealer" ? "DEALER" : "DISTRIBUTOR", id: partyId, name: partyName }}
-        reasons={cnReasons}
+        party={notePartyOf(partyType, partyId, partyName)}
+        reasons={cnReasons.partner}
+      />
+      <PartnerDebitNoteForm
+        open={cnOpen === "DEBIT"}
+        onClose={() => setCnOpen("")}
+        onSaved={(m) => {
+          setCnOpen("");
+          setCnMsg(m);
+          load();
+        }}
+        party={notePartyOf(partyType, partyId, partyName)}
+        reasons={cnReasons.partnerDebit}
       />
     </Card>
   );

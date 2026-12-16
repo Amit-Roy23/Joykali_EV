@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, ReceiptText } from "lucide-react";
+import { FileMinus, Plus, ReceiptText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees, rupeesShort } from "@/components/workflow";
 import { today } from "@/components/payments";
-import { CancelEntry, SupplierCreditNoteForm, SupplierPaymentForm } from "@/components/supplierAccounts";
+import { CancelEntry, SupplierCreditNoteForm, SupplierDebitNoteForm, SupplierPaymentForm } from "@/components/supplierAccounts";
 
 const monthStart = () => `${today().slice(0, 7)}-01`;
 
@@ -23,10 +23,10 @@ export default function SupplierPaymentsPage() {
   const [f, setF] = useState({ from: monthStart(), to: today() });
   const [reg, setReg] = useState<any>(null);
   const [bal, setBal] = useState<any[] | null>(null);
-  const [reasons, setReasons] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<{ supplier: string[]; supplierDebit: string[] }>({ supplier: [], supplierDebit: [] });
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [form, setForm] = useState<"" | "pay" | "cn">("");
+  const [form, setForm] = useState<"" | "pay" | "cn" | "dn">("");
   const [cancel, setCancel] = useState<any>(null);
   const load = useCallback(() => {
     api<any>(`/api/supplier-payments?from=${f.from}&to=${f.to}`).then(setReg).catch((e) => setErr(e.message));
@@ -34,7 +34,7 @@ export default function SupplierPaymentsPage() {
   }, [f]);
   useEffect(load, [load]);
   useEffect(() => {
-    api<any>("/api/credit-notes?reasons=1").then((d) => setReasons(d.reasons?.supplier || [])).catch(() => {});
+    api<any>("/api/credit-notes?reasons=1").then((d) => setReasons({ supplier: d.reasons?.supplier || [], supplierDebit: d.reasons?.supplierDebit || [] })).catch(() => {});
   }, []);
   const owed = (bal || []).reduce((s, r) => s + Math.max(0, r.balance), 0);
   const advance = (bal || []).reduce((s, r) => s + r.advance, 0);
@@ -47,12 +47,15 @@ export default function SupplierPaymentsPage() {
       <PageHeader
         eyebrow="Purchases & accounts"
         title="Supplier payments"
-        description="Money paid to suppliers — how much, how (NEFT, RTGS, IMPS, UPI, cheque, cash), the reference and the account it went from. Each payment is set against the oldest unpaid bills; anything extra stays as an advance for the next bill."
+        description="Money paid to suppliers — how much, how (NEFT, RTGS, IMPS, UPI, cheque, cash), the reference and the account it went from. Each payment is set against the oldest unpaid bills (or kept on account if you choose); anything extra stays as an advance for the next bill."
         actions={
           manage && (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => setForm("cn")} id="open-supplier-cn">
                 <ReceiptText className="h-4 w-4" /> Credit note received
+              </Button>
+              <Button variant="outline" onClick={() => setForm("dn")} id="open-supplier-dn">
+                <FileMinus className="h-4 w-4" /> Debit note
               </Button>
               <Button onClick={() => setForm("pay")} id="open-supplier-pay">
                 <Plus className="h-4 w-4" /> Pay supplier
@@ -71,7 +74,7 @@ export default function SupplierPaymentsPage() {
             <StatCard label="Paid in period" value={rupeesShort(reg.total)} sub={`${reg.count} payment(s)`} tone="emerald" />
             <StatCard label="Owed to suppliers now" value={rupeesShort(owed)} sub={`${bal.filter((r) => r.balance > 0).length} supplier(s)`} tone={owed ? "amber" : "slate"} />
             <StatCard label="Advance with suppliers" value={rupeesShort(advance)} sub="used on their next bills" tone={advance ? "sky" : "slate"} />
-            <StatCard label="Credit notes received" value={rupeesShort(bal.reduce((s, r) => s + r.creditNotes, 0))} sub="all time" tone="brand" />
+            <StatCard label="Credit / debit notes" value={rupeesShort(bal.reduce((s, r) => s + r.creditNotes + (r.debitNotes || 0), 0))} sub={`CN ${rupeesShort(bal.reduce((s, r) => s + r.creditNotes, 0))} · DN ${rupeesShort(bal.reduce((s, r) => s + (r.debitNotes || 0), 0))} · all time`} tone="brand" />
           </div>
           <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
             {(
@@ -127,7 +130,7 @@ export default function SupplierPaymentsPage() {
                               {a.purchase ? `${a.purchase.purchaseCode} · inv ${a.purchase.invoiceNumber}` : "Opening balance"}: {rupees(a.amount)}
                             </span>
                           ))}
-                          {r.unused > 0 && <span className="block text-sky-700">Advance: {rupees(r.unused)}</span>}
+                          {r.unused > 0 && <span className="block text-sky-700">{r.onAccount ? "On account" : "Advance"}: {rupees(r.unused)}</span>}
                           {r.status === "CANCELLED" && <span className="block no-underline">Cancelled: {r.cancelReason}</span>}
                         </td>
                         <td className="px-3 py-2 text-right font-semibold tabular">{rupees(r.amount)}</td>
@@ -162,7 +165,7 @@ export default function SupplierPaymentsPage() {
                     <th className="px-3 py-2 text-right">Bills</th>
                     <th className="px-3 py-2 text-right">Billed</th>
                     <th className="px-3 py-2 text-right">Paid</th>
-                    <th className="px-3 py-2 text-right">Credit notes</th>
+                    <th className="px-3 py-2 text-right">Credit / debit notes</th>
                     <th className="px-3 py-2 text-right">Owed now</th>
                   </tr>
                 </thead>
@@ -178,7 +181,7 @@ export default function SupplierPaymentsPage() {
                       <td className="px-3 py-2 text-right tabular">{r.bills}</td>
                       <td className="px-3 py-2 text-right tabular">{rupees(r.billed)}</td>
                       <td className="px-3 py-2 text-right tabular">{rupees(r.paid)}</td>
-                      <td className="px-3 py-2 text-right tabular">{rupees(r.creditNotes)}</td>
+                      <td className="px-3 py-2 text-right tabular">{rupees(r.creditNotes + (r.debitNotes || 0))}</td>
                       <td className={cn("px-3 py-2 text-right font-semibold tabular", r.balance > 0 ? "text-amber-700" : r.balance < 0 ? "text-sky-700" : "")}>
                         {r.balance < 0 ? `Advance ${rupees(-r.balance)}` : rupees(r.balance)}
                       </td>
@@ -198,7 +201,8 @@ export default function SupplierPaymentsPage() {
         </>
       )}
       <SupplierPaymentForm open={form === "pay"} onClose={() => setForm("")} onSaved={done} />
-      <SupplierCreditNoteForm open={form === "cn"} onClose={() => setForm("")} onSaved={done} reasons={reasons} />
+      <SupplierCreditNoteForm open={form === "cn"} onClose={() => setForm("")} onSaved={done} reasons={reasons.supplier} />
+      <SupplierDebitNoteForm open={form === "dn"} onClose={() => setForm("")} onSaved={done} reasons={reasons.supplierDebit} />
       <CancelEntry
         open={!!cancel}
         title={cancel ? `Cancel payment ${cancel.code}` : ""}

@@ -71,7 +71,7 @@ const PaymentRecordSchema = new Schema<IPaymentRecord>(
   {
     amount: { type: Number, required: true },
     date: { type: Date, required: true, default: Date.now },
-    mode: { type: String, enum: ["CASH", "UPI", "BANK", "FINANCE", "CREDIT_NOTE", "ADVANCE"], required: true },
+    mode: { type: String, enum: ["CASH", "UPI", "BANK", "FINANCE", "CREDIT_NOTE", "DEBIT_NOTE", "ADVANCE"], required: true },
     reference: { type: String },
     notes: { type: String },
     account: { type: Schema.Types.ObjectId, ref: "MoneyAccount", default: null },

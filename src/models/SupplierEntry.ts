@@ -6,10 +6,13 @@ import mongoose, { Schema, Document, Model } from "mongoose";
  *  - OPENING: what was owed to the supplier before the software (counts like a bill)
  *  - PAYMENT: money paid to the supplier (from a cash / bank account)
  *  - CREDIT_NOTE: a credit note the supplier gave us (defect, short supply, rate difference, scheme)
- * A payment or credit note is set against the oldest unpaid bills first (or a chosen bill);
- * what is not used yet is an advance with the supplier and is used on the next bill.
+ *  - DEBIT_NOTE: a debit note we raised on the supplier (goods returned, short supply, rate
+ *    billed higher than agreed); like a credit note it reduces what we owe
+ * A payment, credit note or debit note is set against the oldest unpaid bills first (or a chosen
+ * bill); what is not used yet is an advance with the supplier and is used on the next bill.
+ * An entry kept "on account" is not set against any bill until Accounts chooses to.
  */
-export type SupplierEntryType = "OPENING" | "PAYMENT" | "CREDIT_NOTE";
+export type SupplierEntryType = "OPENING" | "PAYMENT" | "CREDIT_NOTE" | "DEBIT_NOTE";
 
 export interface ISupplierAllocation {
   purchase?: mongoose.Types.ObjectId | null;
@@ -27,12 +30,14 @@ export interface ISupplierEntry extends Document {
   mode?: "CASH" | "UPI" | "NEFT" | "RTGS" | "IMPS" | "CHEQUE";
   account?: mongoose.Types.ObjectId | null;
   utr?: string;
-  /** CREDIT_NOTE: the supplier's own credit-note number, why, the bill it is for, GST in it */
+  /** CREDIT_NOTE: the supplier's own credit-note number (DEBIT_NOTE: their acknowledgement, optional), why, the bill it is for, GST in it */
   supplierRef?: string;
   reason?: string;
   purchase?: mongoose.Types.ObjectId | null;
   gstAmount?: number;
   narration?: string;
+  /** kept on account: not set against bills automatically */
+  onAccount?: boolean;
   /** set against bills (purchases / an opening balance) */
   allocations: ISupplierAllocation[];
   /** OPENING only: how much of it has been paid */
@@ -57,7 +62,7 @@ const SupplierEntrySchema = new Schema<ISupplierEntry>(
   {
     code: { type: String, required: true, unique: true },
     supplier: { type: Schema.Types.ObjectId, ref: "Supplier", required: true, index: true },
-    type: { type: String, enum: ["OPENING", "PAYMENT", "CREDIT_NOTE"], required: true, index: true },
+    type: { type: String, enum: ["OPENING", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"], required: true, index: true },
     date: { type: String, required: true, index: true },
     amount: { type: Number, required: true, min: 1 },
     mode: { type: String, enum: ["CASH", "UPI", "NEFT", "RTGS", "IMPS", "CHEQUE"] },
@@ -68,6 +73,7 @@ const SupplierEntrySchema = new Schema<ISupplierEntry>(
     purchase: { type: Schema.Types.ObjectId, ref: "Purchase", default: null },
     gstAmount: { type: Number, default: 0, min: 0 },
     narration: { type: String, trim: true },
+    onAccount: { type: Boolean, default: false },
     allocations: { type: [AllocationSchema], default: [] },
     settled: { type: Number, default: 0 },
     status: { type: String, enum: ["ACTIVE", "CANCELLED"], default: "ACTIVE", index: true },

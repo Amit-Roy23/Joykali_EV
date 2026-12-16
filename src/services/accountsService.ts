@@ -223,8 +223,8 @@ export async function moneyLines(to: string = today()): Promise<MoneyLine[]> {
   }
   for (const p of purchases as any[])
     for (const pay of p.payments || []) {
-      // set from a supplier payment / credit note: the cash moved on that entry (below)
-      if (pay.entry || pay.mode === "CREDIT_NOTE") continue;
+      // set from a supplier payment / credit or debit note: the cash moved on that entry (below)
+      if (pay.entry || pay.mode === "CREDIT_NOTE" || pay.mode === "DEBIT_NOTE") continue;
       if (new Date(pay.date) > end) continue;
       push({ date: istDay(pay.date), at: +new Date(pay.date), account: String(pay.account || byMode(pay.mode)), inflow: 0, outflow: pay.amount, source: "Supplier payment", reference: `${p.purchaseCode} · inv ${p.invoiceNumber}`, party: p.supplier?.name || "", narration: pay.reference || pay.mode, href: `/purchases/${p._id}` });
     }
@@ -322,10 +322,12 @@ export async function profitAndLoss(from: string, to: string) {
     // stock that left without a sale: warranty replacements and write-offs
     ItemMovement.find({ at: { $gte: start, $lte: end }, type: { $in: ["REPLACEMENT_OUT", "STOCK_OUT", "SCRAP"] }, condition: "GOOD" }).select("type qty unitCost").lean(),
   ]);
-  // credit notes given by hand to partners (not cancelled), and credit notes received from suppliers
-  const [manualCn, supplierCn] = await Promise.all([
+  // credit / debit notes given by hand to partners (not cancelled), and credit notes received from / debit notes raised on suppliers
+  const [manualCn, supplierCn, manualDn, supplierDn] = await Promise.all([
     LedgerEntry.find({ type: "CREDIT_NOTE", book: null, cnKind: "MANUAL", reversedBy: { $in: [null, ""] }, date: { $gte: start, $lte: end } }).select("credit gstAmount").lean(),
     SupplierEntry.find({ type: "CREDIT_NOTE", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
+    LedgerEntry.find({ type: "DEBIT_NOTE", book: null, reversedBy: { $in: [null, ""] }, date: { $gte: start, $lte: end } }).select("debit gstAmount").lean(),
+    SupplierEntry.find({ type: "DEBIT_NOTE", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
   ]);
 
   // Revenue
@@ -379,6 +381,10 @@ export async function profitAndLoss(from: string, to: string) {
   }
   const supplierCnValue = (supplierCn as any[]).reduce((s, e) => s + e.amount - (e.gstAmount || 0), 0);
   if (supplierCnValue) otherIncome.push({ head: "Credit notes received from suppliers (ex-GST)", amount: supplierCnValue, note: `${supplierCn.length} credit note(s)` });
+  const supplierDnValue = (supplierDn as any[]).reduce((s, e) => s + e.amount - (e.gstAmount || 0), 0);
+  if (supplierDnValue) otherIncome.push({ head: "Debit notes raised on suppliers (ex-GST)", amount: supplierDnValue, note: `${supplierDn.length} debit note(s)` });
+  const partnerDnValue = (manualDn as any[]).reduce((s, e) => s + e.debit - (e.gstAmount || 0), 0);
+  if (partnerDnValue) otherIncome.push({ head: "Debit notes raised on dealers / distributors (ex-GST)", amount: partnerDnValue, note: `${manualDn.length} debit note(s)` });
   const totalOtherIncome = otherIncome.reduce((s, l) => s + l.amount, 0);
 
   // Expenses

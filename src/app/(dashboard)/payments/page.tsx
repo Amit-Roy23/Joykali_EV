@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Download, Paperclip, Plus, X } from "lucide-react";
+import { Check, Download, FilePlus, Paperclip, Plus, ReceiptText, X } from "lucide-react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees, rupeesShort } from "@/components/workflow";
 import { PAY_MODES, ReceiptForm, today } from "@/components/payments";
+import { PartnerCreditNoteForm, PartnerDebitNoteForm } from "@/components/supplierAccounts";
 
 const monthStart = () => `${today().slice(0, 7)}-01`;
 
@@ -25,6 +26,11 @@ export default function PaymentsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [form, setForm] = useState(false);
+  const [note, setNote] = useState<"" | "CREDIT" | "DEBIT">("");
+  const [reasons, setReasons] = useState<{ partner: string[]; partnerDebit: string[] }>({ partner: [], partnerDebit: [] });
+  useEffect(() => {
+    if (manage) api<any>("/api/credit-notes?reasons=1").then((r) => setReasons({ partner: r.reasons?.partner || [], partnerDebit: r.reasons?.partnerDebit || [] })).catch(() => {});
+  }, [manage]);
   const load = useCallback(() => {
     const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as any);
     api<any>(`/api/payments/receipts?${q}`).then(setReg).catch((e) => setErr(e.message));
@@ -44,9 +50,17 @@ export default function PaymentsPage() {
         description="Money received from dealers and distributors: how much, how it was paid (NEFT, RTGS, IMPS, UPI, cheque, cash), the UTR or cheque number and the account it went into — and whether the bank statement shows it."
         actions={
           manage && (
-            <Button onClick={() => setForm(true)}>
-              <Plus className="h-4 w-4" /> Record payment
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setNote("CREDIT")} id="pay-open-cn">
+                <ReceiptText className="h-4 w-4" /> Credit note
+              </Button>
+              <Button variant="outline" onClick={() => setNote("DEBIT")} id="pay-open-dn">
+                <FilePlus className="h-4 w-4" /> Debit note
+              </Button>
+              <Button onClick={() => setForm(true)}>
+                <Plus className="h-4 w-4" /> Record payment
+              </Button>
+            </div>
           )
         }
       />
@@ -81,6 +95,8 @@ export default function PaymentsPage() {
         </>
       )}
       <ReceiptForm open={form} onClose={() => setForm(false)} onSaved={() => { setMsg("Payment recorded and the partner's account updated."); load(); }} />
+      <PartnerCreditNoteForm open={note === "CREDIT"} onClose={() => setNote("")} onSaved={(m) => setMsg(`${m}. See all notes in Accounts → Credit & debit notes.`)} reasons={reasons.partner} />
+      <PartnerDebitNoteForm open={note === "DEBIT"} onClose={() => setNote("")} onSaved={(m) => setMsg(`${m}. See all notes in Accounts → Credit & debit notes.`)} reasons={reasons.partnerDebit} />
     </div>
   );
 }
