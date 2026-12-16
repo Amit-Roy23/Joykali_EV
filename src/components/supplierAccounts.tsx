@@ -61,12 +61,14 @@ function BillPick({ id, value, onChange, unpaid, label = "Set against" }: { id: 
     <Field label={label} className="sm:col-span-2">
       <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Oldest unpaid bills first</option>
+        <option value="ON_ACCOUNT">On account — don&apos;t set against any bill now</option>
         {unpaid.map((b) => (
           <option key={b._id} value={b._id}>
             {b.purchaseCode} · inv {b.invoiceNumber} · {b.invoiceDate} · due {rs(b.due)}
           </option>
         ))}
       </select>
+      {value === "ON_ACCOUNT" && <span className="mt-1 block text-xs text-slate-500">The money stays on the supplier&apos;s account as an advance and is not used on any bill until you set it against bills from the supplier&apos;s page.</span>}
     </Field>
   );
 }
@@ -94,12 +96,22 @@ export function SupplierPaymentForm({ open, onClose, onSaved, supplier }: { open
   const isCash = acct?.kind === "CASH";
   const due = st?.totals?.balance ?? null;
   const amt = Math.round(Number(v.amount || 0) * 100);
+  const check = () => {
+    if (!sid) return "Choose the supplier";
+    if (!(amt > 0)) return "Enter the amount paid";
+    if (!v.date) return "Choose the date paid";
+    if (!v.accountId) return "Choose the cash / bank account it was paid from";
+    if (!isCash && String(v.utr || "").length < 4) return v.mode === "CHEQUE" ? "Enter the cheque number" : "Enter the UTR / transaction reference";
+    return null;
+  };
   const save = async () => {
+    const bad = check();
+    setErr(bad);
+    if (bad) return;
     setBusy(true);
-    setErr(null);
     try {
-      const r = await api<any>("/api/supplier-payments", { method: "POST", json: { supplierId: sid, amountRupees: v.amount, date: v.date, accountId: v.accountId, mode: isCash ? "CASH" : v.mode, utr: isCash ? "" : v.utr, purchaseId: v.purchaseId || null, narration: v.narration } });
-      onSaved(`Payment ${r.entry.code} recorded${r.advance > 0 ? ` — ${rs(r.advance)} kept as advance with the supplier` : ""}`);
+      const r = await api<any>("/api/supplier-payments", { method: "POST", json: { supplierId: sid, amountRupees: v.amount, date: v.date, accountId: v.accountId, mode: isCash ? "CASH" : v.mode, utr: isCash ? "" : v.utr, purchaseId: v.purchaseId === "ON_ACCOUNT" ? null : v.purchaseId || null, onAccount: v.purchaseId === "ON_ACCOUNT", narration: v.narration } });
+      onSaved(`Payment ${r.entry.code} recorded${r.onAccount ? " — kept on account (not set against any bill)" : r.advance > 0 ? ` — ${rs(r.advance)} kept as advance with the supplier` : ""}`);
       onClose();
     } catch (e: any) {
       setErr(e.message);
@@ -108,7 +120,7 @@ export function SupplierPaymentForm({ open, onClose, onSaved, supplier }: { open
     }
   };
   return (
-    <Modal isOpen={open} onClose={onClose} title={supplier ? `Pay ${supplier.name}` : "Pay a supplier"} description="Set against the oldest unpaid bills first (or the bill you choose). Anything extra stays as an advance and is used on the next bill." maxWidth="xl">
+    <Modal isOpen={open} onClose={onClose} title={supplier ? `Pay ${supplier.name}` : "Pay a supplier"} description="Set against the oldest unpaid bills first, the bill you choose, or keep it on account. Anything extra stays as an advance." maxWidth="xl">
       <div className="grid gap-3 sm:grid-cols-2">
         {!supplier && (
           <Field label="Supplier" className="sm:col-span-2">
@@ -154,18 +166,18 @@ export function SupplierPaymentForm({ open, onClose, onSaved, supplier }: { open
             <Input id="sp-utr" value={v.utr || ""} onChange={(e) => setV({ ...v, utr: e.target.value.toUpperCase().replace(/\s/g, "") })} />
           </Field>
         )}
-        {st && st.unpaid.length > 0 && <BillPick id="sp-bill" value={v.purchaseId || ""} onChange={(x) => setV({ ...v, purchaseId: x })} unpaid={st.unpaid} />}
+        {sid && <BillPick id="sp-bill" value={v.purchaseId || ""} onChange={(x) => setV({ ...v, purchaseId: x })} unpaid={st?.unpaid || []} />}
         <Field label="Narration (optional)" className="sm:col-span-2">
           <Input id="sp-nar" value={v.narration || ""} onChange={(e) => setV({ ...v, narration: e.target.value })} />
         </Field>
       </div>
-      {due != null && amt > Math.max(0, due) && amt > 0 && <Notice tone="warning" className="mt-3">{rs(amt - Math.max(0, due))} more than is owed — it will stay as an advance with the supplier.</Notice>}
+      {due != null && amt > Math.max(0, due) && amt > 0 && v.purchaseId !== "ON_ACCOUNT" && <Notice tone="warning" className="mt-3">{rs(amt - Math.max(0, due))} more than is owed — it will stay as an advance with the supplier.</Notice>}
       {err && <Notice className="mt-3">{err}</Notice>}
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button id="sp-save" disabled={busy || !sid || !Number(v.amount)} onClick={save}>
+        <Button id="sp-save" disabled={busy} onClick={save}>
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} Record payment
         </Button>
       </div>
@@ -173,8 +185,83 @@ export function SupplierPaymentForm({ open, onClose, onSaved, supplier }: { open
   );
 }
 
-/** A credit note received from a supplier: reduces what we owe. */
-export function SupplierCreditNoteForm({ open, onClose, onSaved, supplier, reasons }: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; supplier?: { id: string; name: string }; reasons: string[] }) {
+/* ------------------------------------------------------------------ */
+/* Credit / debit note amounts                                         */
+/* ------------------------------------------------------------------ */
+
+const GST_RATES = ["0", "5", "12", "18", "28"];
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Blank amount fields for a note (taxable value + GST rate; GST and total are worked out). */
+export const blankAmounts = () => ({ taxable: "", rate: "5", gst: "" });
+
+/** Total with GST and the GST in it, from the note's amount fields. */
+export function noteTotals(v: any) {
+  const taxable = Number(v.taxable || 0);
+  const gst = Number(v.gst || 0);
+  return { taxable, gst, total: r2(taxable + gst) };
+}
+
+/** What is wrong with a note's amounts (null when fine). */
+export function amountsError(v: any, what: string): string | null {
+  const { taxable, gst } = noteTotals(v);
+  if (!v.taxable || !(taxable > 0)) return Number(v.gst) > 0 ? `Enter the taxable value (amount before GST) of the ${what} — only GST is filled in` : `Enter the taxable value (amount before GST) of the ${what}`;
+  if (v.gst !== "" && !(gst >= 0)) return "GST cannot be negative";
+  return null;
+}
+
+/** Taxable value + GST rate → GST (editable) → total, with a live line. */
+export function NoteAmountFields({ v, setV, prefix, what }: { v: any; setV: (v: any) => void; prefix: string; what: string }) {
+  const t = noteTotals(v);
+  const withRate = (taxable: string, rate: string) => (rate === "custom" ? v.gst : taxable ? String(r2((Number(taxable) * Number(rate)) / 100)) : "");
+  return (
+    <>
+      <Field label={`Taxable value of the ${what} (₹, before GST)`}>
+        <Input id={`${prefix}-taxable`} inputMode="decimal" value={v.taxable || ""} onChange={(e) => { const taxable = money(e.target.value); setV({ ...v, taxable, gst: withRate(taxable, v.rate) }); }} placeholder="e.g. 100000" />
+      </Field>
+      <Field label="GST rate">
+        <select id={`${prefix}-rate`} className="field" value={v.rate} onChange={(e) => setV({ ...v, rate: e.target.value, gst: withRate(v.taxable, e.target.value) })}>
+          {GST_RATES.map((r) => (
+            <option key={r} value={r}>
+              {r === "0" ? "No GST (0%)" : `${r}%`}
+            </option>
+          ))}
+          <option value="custom">Other — type the GST amount</option>
+        </select>
+      </Field>
+      <Field label="GST amount (₹)">
+        <Input id={`${prefix}-gst`} inputMode="decimal" value={v.gst || ""} onChange={(e) => setV({ ...v, gst: money(e.target.value), rate: "custom" })} placeholder="worked out from the rate" />
+      </Field>
+      <Field label="Total with GST (₹)">
+        <div id={`${prefix}-total`} className="field flex items-center bg-slate-50 font-semibold tabular-nums text-slate-900">{t.total > 0 ? rs(Math.round(t.total * 100)) : "—"}</div>
+      </Field>
+    </>
+  );
+}
+
+/** A note's "set against" choice: oldest bills, a chosen bill, or kept on account. */
+function NoteBillPick({ id, value, onChange, unpaid, what }: { id: string; value: string; onChange: (v: string) => void; unpaid: any[]; what: string }) {
+  return (
+    <Field label="Set against" className="sm:col-span-2">
+      <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Oldest unpaid bills first</option>
+        <option value="ON_ACCOUNT">On account — don&apos;t set against any bill now</option>
+        {unpaid.map((b) => (
+          <option key={b._id} value={b._id}>
+            {b.purchaseCode} · inv {b.invoiceNumber} · {b.invoiceDate} · due {rs(b.due)}
+          </option>
+        ))}
+      </select>
+      {value === "ON_ACCOUNT" && <span className="mt-1 block text-xs text-slate-500">The {what} stays on the supplier&apos;s account as a credit. Set it against bills later from the supplier&apos;s page.</span>}
+    </Field>
+  );
+}
+
+/** A credit note received from a supplier (CREDIT) or a debit note we raise on one (DEBIT): either reduces what we owe. */
+function SupplierNoteForm({ kind, open, onClose, onSaved, supplier, reasons }: { kind: "CREDIT" | "DEBIT"; open: boolean; onClose: () => void; onSaved: (msg: string) => void; supplier?: { id: string; name: string }; reasons: string[] }) {
+  const debit = kind === "DEBIT";
+  const what = debit ? "debit note" : "credit note";
+  const px = debit ? "sdn" : "scn";
   const suppliers = useSuppliers(open && !supplier);
   const [v, setV] = useState<any>({});
   const [busy, setBusy] = useState(false);
@@ -184,14 +271,27 @@ export function SupplierCreditNoteForm({ open, onClose, onSaved, supplier, reaso
   useEffect(() => {
     if (!open) return;
     setErr(null);
-    setV({ supplierId: supplier?.id || "", supplierRef: "", amount: "", gst: "", reason: reasons[0] || "", date: today(), purchaseId: "", narration: "" });
+    setV({ supplierId: supplier?.id || "", supplierRef: "", ...blankAmounts(), reason: reasons[0] || "", date: today(), purchaseId: "", narration: "" });
   }, [open, supplier, reasons]);
+  const t = noteTotals(v);
+  const check = () => {
+    if (!sid) return "Choose the supplier";
+    if (!debit && String(v.supplierRef || "").trim().length < 2) return "Enter the supplier's credit note number (printed on their credit note)";
+    if (!v.date) return `Choose the ${what} date`;
+    const a = amountsError(v, what);
+    if (a) return a;
+    if (!v.reason) return `Choose why the ${what} is ${debit ? "raised" : "given"}`;
+    if (v.reason === "Other" && String(v.narration || "").trim().length < 3) return `Write what the ${what} is for`;
+    return null;
+  };
   const save = async () => {
+    const bad = check();
+    setErr(bad);
+    if (bad) return;
     setBusy(true);
-    setErr(null);
     try {
-      const r = await api<any>("/api/credit-notes", { method: "POST", json: { side: "supplier", supplierId: sid, supplierRef: v.supplierRef, amountRupees: v.amount, gstRupees: v.gst, reason: v.reason, date: v.date, purchaseId: v.purchaseId || null, narration: v.narration } });
-      onSaved(`Credit note ${r.entry.code} recorded${r.unused > 0 ? ` — ${rs(r.unused)} will be used on the next bill` : ""}`);
+      const r = await api<any>("/api/credit-notes", { method: "POST", json: { side: "supplier", kind, supplierId: sid, supplierRef: v.supplierRef, amountRupees: t.total, gstRupees: t.gst, reason: v.reason, date: v.date, purchaseId: v.purchaseId || null, narration: v.narration } });
+      onSaved(`${debit ? "Debit" : "Credit"} note ${r.entry.code} saved${r.onAccount ? " — kept on account" : r.unused > 0 ? ` — ${rs(r.unused)} will be used on the next bill` : ""}`);
       onClose();
     } catch (e: any) {
       setErr(e.message);
@@ -199,36 +299,35 @@ export function SupplierCreditNoteForm({ open, onClose, onSaved, supplier, reaso
       setBusy(false);
     }
   };
+  const title = debit ? (supplier ? `Debit note on ${supplier.name}` : "Raise a debit note on a supplier") : supplier ? `Credit note from ${supplier.name}` : "Credit note received from a supplier";
+  const description = debit
+    ? "Our own debit note (number given automatically) for goods returned, short supply or a rate billed too high. It reduces what we owe the supplier."
+    : "Enter the supplier's credit note. It reduces what we owe them — set against the bill it is for, the oldest bill, or kept on account.";
   return (
-    <Modal isOpen={open} onClose={onClose} title={supplier ? `Credit note from ${supplier.name}` : "Credit note received from a supplier"} description="Enter the supplier's credit note. It reduces what we owe them — set against the bill it is for, or the oldest bill." maxWidth="xl">
+    <Modal isOpen={open} onClose={onClose} title={title} description={description} maxWidth="xl">
       <div className="grid gap-3 sm:grid-cols-2">
         {!supplier && (
           <Field label="Supplier" className="sm:col-span-2">
             <SupplierPick value={v.supplierId || ""} onChange={(x) => setV({ ...v, supplierId: x, purchaseId: "" })} list={suppliers} />
           </Field>
         )}
-        <Field label="Supplier's credit note no.">
-          <Input id="scn-ref" value={v.supplierRef || ""} onChange={(e) => setV({ ...v, supplierRef: e.target.value.toUpperCase() })} />
+        <Field label={debit ? "Supplier's acknowledgement no. (optional)" : "Supplier's credit note no."}>
+          <Input id={`${px}-ref`} value={v.supplierRef || ""} onChange={(e) => setV({ ...v, supplierRef: e.target.value.toUpperCase() })} />
         </Field>
-        <Field label="Date on the credit note">
-          <Input id="scn-date" type="date" max={today()} value={v.date || ""} onChange={(e) => setV({ ...v, date: e.target.value })} />
+        <Field label={debit ? "Debit note date" : "Date on the credit note"}>
+          <Input id={`${px}-date`} type="date" max={today()} value={v.date || ""} onChange={(e) => setV({ ...v, date: e.target.value })} />
         </Field>
-        <Field label="Total amount with GST (₹)">
-          <Input id="scn-amt" inputMode="decimal" value={v.amount || ""} onChange={(e) => setV({ ...v, amount: money(e.target.value) })} />
-        </Field>
-        <Field label="GST in it (₹, optional)">
-          <Input id="scn-gst" inputMode="decimal" value={v.gst || ""} onChange={(e) => setV({ ...v, gst: money(e.target.value) })} />
-        </Field>
+        <NoteAmountFields v={v} setV={setV} prefix={px} what={what} />
         <Field label="Reason" className="sm:col-span-2">
-          <select id="scn-reason" className="field" value={v.reason || ""} onChange={(e) => setV({ ...v, reason: e.target.value })}>
+          <select id={`${px}-reason`} className="field" value={v.reason || ""} onChange={(e) => setV({ ...v, reason: e.target.value })}>
             {reasons.map((r) => (
               <option key={r}>{r}</option>
             ))}
           </select>
         </Field>
-        {st && st.unpaid.length > 0 && <BillPick id="scn-bill" value={v.purchaseId || ""} onChange={(x) => setV({ ...v, purchaseId: x })} unpaid={st.unpaid} label="For bill" />}
+        {sid && <NoteBillPick id={`${px}-bill`} value={v.purchaseId || ""} onChange={(x) => setV({ ...v, purchaseId: x })} unpaid={st?.unpaid || []} what={what} />}
         <Field label={v.reason === "Other" ? "What is it for?" : "Details (optional)"} className="sm:col-span-2">
-          <Input id="scn-nar" value={v.narration || ""} onChange={(e) => setV({ ...v, narration: e.target.value })} placeholder="e.g. 2 controllers faulty in JKP-…" />
+          <Input id={`${px}-nar`} value={v.narration || ""} onChange={(e) => setV({ ...v, narration: e.target.value })} placeholder={debit ? "e.g. 2 controllers returned from JKP-…" : "e.g. 2 controllers faulty in JKP-…"} />
         </Field>
       </div>
       {err && <Notice className="mt-3">{err}</Notice>}
@@ -236,34 +335,58 @@ export function SupplierCreditNoteForm({ open, onClose, onSaved, supplier, reaso
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button id="scn-save" disabled={busy || !sid || !Number(v.amount) || !v.supplierRef} onClick={save}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save credit note
+        <Button id={`${px}-save`} disabled={busy} onClick={save}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save {what}
         </Button>
       </div>
     </Modal>
   );
 }
 
-/** A credit note given to a dealer / distributor: they owe that much less. */
-export function PartnerCreditNoteForm({ open, onClose, onSaved, party, reasons }: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; party?: { type: "DEALER" | "DISTRIBUTOR"; id: string; name: string }; reasons: string[] }) {
-  const [parties, setParties] = useState<Array<{ type: string; id: string; name: string }>>([]);
+export function SupplierCreditNoteForm(p: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; supplier?: { id: string; name: string }; reasons: string[] }) {
+  return <SupplierNoteForm kind="CREDIT" {...p} />;
+}
+
+export function SupplierDebitNoteForm(p: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; supplier?: { id: string; name: string }; reasons: string[] }) {
+  return <SupplierNoteForm kind="DEBIT" {...p} />;
+}
+
+type PartyRef = { type: "DEALER" | "DISTRIBUTOR"; id: string; name: string };
+
+/** A credit note given to a dealer / distributor (they owe less) or a debit note raised on one (they owe more). */
+function PartnerNoteForm({ kind, open, onClose, onSaved, party, reasons }: { kind: "CREDIT" | "DEBIT"; open: boolean; onClose: () => void; onSaved: (msg: string) => void; party?: PartyRef; reasons: string[] }) {
+  const debit = kind === "DEBIT";
+  const what = debit ? "debit note" : "credit note";
+  const px = debit ? "pdn" : "pcn";
+  const [parties, setParties] = useState<Array<{ type: string; id: string; name: string; supplied?: boolean }>>([]);
   const [v, setV] = useState<any>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
     setErr(null);
-    setV({ party: party ? `${party.type}:${party.id}` : "", amount: "", gst: "", reason: reasons[0] || "", date: today(), against: "", narration: "" });
-    if (!party) api<any>("/api/payments/parties").then(setParties).catch(() => {});
+    setV({ party: party ? `${party.type}:${party.id}` : "", ...blankAmounts(), reason: reasons[0] || "", date: today(), against: "", narration: "" });
+    if (!party) api<any>("/api/payments/parties").then((d) => setParties(Array.isArray(d) ? d : d?.parties || [])).catch(() => {});
   }, [open, party, reasons]);
+  const t = noteTotals(v);
+  const check = () => {
+    if (!v.party) return "Choose the dealer or distributor";
+    if (!v.date) return `Choose the ${what} date`;
+    const a = amountsError(v, what);
+    if (a) return a;
+    if (!v.reason) return `Choose why the ${what} is ${debit ? "raised" : "given"}`;
+    if (v.reason === "Other" && String(v.narration || "").trim().length < 3) return `Write what the ${what} is for`;
+    return null;
+  };
   const save = async () => {
+    const bad = check();
+    setErr(bad);
+    if (bad) return;
     setBusy(true);
-    setErr(null);
     try {
-      const [type, id] = String(v.party || "").split(":");
-      if (!type || !id) throw new Error("Choose the dealer or distributor");
-      const r = await api<any>("/api/credit-notes", { method: "POST", json: { side: "partner", partyType: type, partyId: id, amountRupees: v.amount, gstRupees: v.gst, reason: v.reason, date: v.date, against: v.against, narration: v.narration } });
-      onSaved(`Credit note ${r.reference} given`);
+      const [type, id] = String(v.party).split(":");
+      const r = await api<any>("/api/credit-notes", { method: "POST", json: { side: "partner", kind, partyType: type, partyId: id, amountRupees: t.total, gstRupees: t.gst, reason: v.reason, date: v.date, against: v.against, narration: v.narration } });
+      onSaved(`${debit ? "Debit" : "Credit"} note ${r.reference} ${debit ? "raised" : "given"} — ${rs(Math.round(t.total * 100))}`);
       onClose();
     } catch (e: any) {
       setErr(e.message);
@@ -271,12 +394,16 @@ export function PartnerCreditNoteForm({ open, onClose, onSaved, party, reasons }
       setBusy(false);
     }
   };
+  const title = debit ? (party ? `Debit note on ${party.name}` : "Raise a debit note") : party ? `Credit note to ${party.name}` : "Give a credit note";
+  const description = debit
+    ? "For a rate difference, short billing, interest on late payment, freight or cheque bounce. The amount is added to what the partner owes and they are told."
+    : "For a defect, rate difference, scheme or goods returned. The partner's account is credited at once and they are told.";
   return (
-    <Modal isOpen={open} onClose={onClose} title={party ? `Credit note to ${party.name}` : "Give a credit note"} description="For a defect, rate difference, scheme or goods returned. The partner's account is credited at once and they are told." maxWidth="xl">
+    <Modal isOpen={open} onClose={onClose} title={title} description={description} maxWidth="xl">
       <div className="grid gap-3 sm:grid-cols-2">
         {!party && (
-          <Field label="To" className="sm:col-span-2">
-            <select id="pcn-party" className="field" value={v.party || ""} onChange={(e) => setV({ ...v, party: e.target.value })}>
+          <Field label={debit ? "On" : "To"} className="sm:col-span-2">
+            <select id={`${px}-party`} className="field" value={v.party || ""} onChange={(e) => setV({ ...v, party: e.target.value })}>
               <option value="">Choose dealer / distributor…</option>
               {parties.map((p) => (
                 <option key={`${p.type}:${p.id}`} value={`${p.type}:${p.id}`}>
@@ -286,27 +413,22 @@ export function PartnerCreditNoteForm({ open, onClose, onSaved, party, reasons }
             </select>
           </Field>
         )}
-        <Field label="Total amount with GST (₹)">
-          <Input id="pcn-amt" inputMode="decimal" value={v.amount || ""} onChange={(e) => setV({ ...v, amount: money(e.target.value) })} />
-        </Field>
-        <Field label="GST in it (₹, optional)">
-          <Input id="pcn-gst" inputMode="decimal" value={v.gst || ""} onChange={(e) => setV({ ...v, gst: money(e.target.value) })} />
-        </Field>
+        <NoteAmountFields v={v} setV={setV} prefix={px} what={what} />
         <Field label="Reason">
-          <select id="pcn-reason" className="field" value={v.reason || ""} onChange={(e) => setV({ ...v, reason: e.target.value })}>
+          <select id={`${px}-reason`} className="field" value={v.reason || ""} onChange={(e) => setV({ ...v, reason: e.target.value })}>
             {reasons.map((r) => (
               <option key={r}>{r}</option>
             ))}
           </select>
         </Field>
         <Field label="Date">
-          <Input id="pcn-date" type="date" max={today()} value={v.date || ""} onChange={(e) => setV({ ...v, date: e.target.value })} />
+          <Input id={`${px}-date`} type="date" max={today()} value={v.date || ""} onChange={(e) => setV({ ...v, date: e.target.value })} />
         </Field>
         <Field label="Against invoice (optional)" className="sm:col-span-2">
-          <Input id="pcn-against" value={v.against || ""} onChange={(e) => setV({ ...v, against: e.target.value.toUpperCase() })} placeholder="e.g. JKI/2026-27/0012" />
+          <Input id={`${px}-against`} value={v.against || ""} onChange={(e) => setV({ ...v, against: e.target.value.toUpperCase() })} placeholder="e.g. JKI/2026-27/0012" />
         </Field>
         <Field label={v.reason === "Other" ? "What is it for?" : "Details (optional)"} className="sm:col-span-2">
-          <Input id="pcn-nar" value={v.narration || ""} onChange={(e) => setV({ ...v, narration: e.target.value })} />
+          <Input id={`${px}-nar`} value={v.narration || ""} onChange={(e) => setV({ ...v, narration: e.target.value })} />
         </Field>
       </div>
       {err && <Notice className="mt-3">{err}</Notice>}
@@ -314,8 +436,68 @@ export function PartnerCreditNoteForm({ open, onClose, onSaved, party, reasons }
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button id="pcn-save" disabled={busy || !v.party || !Number(v.amount)} onClick={save}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Give credit note
+        <Button id={`${px}-save`} disabled={busy} onClick={save}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} {debit ? "Raise debit note" : "Give credit note"}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function PartnerCreditNoteForm(p: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; party?: PartyRef; reasons: string[] }) {
+  return <PartnerNoteForm kind="CREDIT" {...p} />;
+}
+
+export function PartnerDebitNoteForm(p: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; party?: PartyRef; reasons: string[] }) {
+  return <PartnerNoteForm kind="DEBIT" {...p} />;
+}
+
+/** Set a supplier payment / credit / debit note against bills, or keep it on account. */
+export function EntryUseForm({ open, onClose, onSaved, entry, supplierId }: { open: boolean; onClose: () => void; onSaved: (msg: string) => void; entry: any; supplierId: string }) {
+  const st = useUnpaid(open ? supplierId : "");
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setErr(null);
+    setTo(entry?.onAccount ? "" : "ON_ACCOUNT");
+  }, [open, entry]);
+  if (!entry) return null;
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<any>(`/api/supplier-entries/${entry.id}`, { method: "PATCH", json: to === "ON_ACCOUNT" ? { to: "ON_ACCOUNT" } : { to: "BILLS", purchaseId: to || null } });
+      onSaved(to === "ON_ACCOUNT" ? `${entry.reference} kept on account` : r.setAgainst > 0 ? `${entry.reference}: ${rs(r.setAgainst)} set against bills${r.unused > 0 ? ` · ${rs(r.unused)} still unused` : ""}` : `${entry.reference}: no unpaid bill to set it against — it stays as an advance`);
+      onClose();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen={open} onClose={onClose} title={`Set against bills — ${entry.reference}`} description={`${rs(entry.debit)} · ${entry.onAccount ? "now kept on account" : `${rs(entry.setAgainst || 0)} set against bills, ${rs(entry.unused || 0)} unused`}`}>
+      <Field label="Use it for">
+        <select id="use-to" className="field" value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Oldest unpaid bills first</option>
+          <option value="ON_ACCOUNT">Keep on account (take it off its bills)</option>
+          {(st?.unpaid || []).map((b: any) => (
+            <option key={b._id} value={b._id}>
+              {b.purchaseCode} · inv {b.invoiceNumber} · {b.invoiceDate} · due {rs(b.due)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {st && st.unpaid.length === 0 && to !== "ON_ACCOUNT" && <Notice tone="info" className="mt-3">No unpaid bills right now — it will be used on the next bill.</Notice>}
+      {err && <Notice className="mt-3">{err}</Notice>}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button id="use-save" disabled={busy} onClick={save}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save
         </Button>
       </div>
     </Modal>

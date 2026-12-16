@@ -393,7 +393,7 @@ export function DepositPanel({ partyType, partyId, canRecord }: { partyType: Par
 /* ------------------------------------------------------------------ */
 /* Account statement with Excel download                                */
 /* ------------------------------------------------------------------ */
-const TYPE_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", ADJUSTMENT: "Adjustment" };
+const TYPE_LABEL: Record<string, string> = { OPENING: "Opening", INVOICE: "Invoice", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note", ADJUSTMENT: "Adjustment" };
 export function StatementCard({ partyType, partyId, title = "Account statement" }: { partyType?: PartyType; partyId?: string; title?: string }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);

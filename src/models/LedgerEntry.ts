@@ -17,7 +17,7 @@ export interface ILedgerEntry extends Document {
   partyType: PartyType;
   party: mongoose.Types.ObjectId;
   date: Date;
-  type: "OPENING" | "INVOICE" | "PAYMENT" | "CREDIT_NOTE" | "ADJUSTMENT";
+  type: "OPENING" | "INVOICE" | "PAYMENT" | "CREDIT_NOTE" | "DEBIT_NOTE" | "ADJUSTMENT";
   reference: string; // invoice / receipt / credit-note number
   debit: number; // paise
   credit: number; // paise
@@ -34,7 +34,10 @@ export interface ILedgerEntry extends Document {
   advice?: mongoose.Types.ObjectId | null;
   /** Bank reconciliation: seen on the bank statement. */
   cleared?: { at: Date; statementDate: string; byName: string } | null;
-  /** A credit note given by hand (defect, rate difference, scheme…): why, GST in it, the invoice it is for. */
+  /**
+   * A credit note given by hand (defect, rate difference, scheme…) or a debit note raised on the
+   * partner (rate difference, interest, freight…): why, GST in it, the invoice it is for.
+   */
   cnKind?: "MANUAL" | null;
   reason?: string;
   gstAmount?: number;
@@ -53,7 +56,7 @@ const LedgerEntrySchema = new Schema<ILedgerEntry>(
     partyType: { type: String, enum: ["DEALER", "DISTRIBUTOR"], required: true },
     party: { type: Schema.Types.ObjectId, required: true, index: true },
     date: { type: Date, required: true, default: Date.now, index: true },
-    type: { type: String, enum: ["OPENING", "INVOICE", "PAYMENT", "CREDIT_NOTE", "ADJUSTMENT"], required: true },
+    type: { type: String, enum: ["OPENING", "INVOICE", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE", "ADJUSTMENT"], required: true },
     reference: { type: String, required: true },
     debit: { type: Number, required: true, default: 0, min: 0 },
     credit: { type: Number, required: true, default: 0, min: 0 },

@@ -154,7 +154,21 @@ not the demo password.
   payments, credit notes, running balance), the unpaid bills and the **Opening** owed before the
   software. A payment entered by mistake is **cancelled** (with a reason) — never deleted — and the
   bills and the bank book go back as they were.
-- **Credit notes** (Accounts → Credit Notes) —
+- **On account** — in *Set against* choose **On account** to pay a supplier (or enter a credit / debit
+  note) without setting it against any bill. It lowers what we owe at once but stays as a credit on
+  the supplier's account; new bills do not use it automatically. Later, on the supplier's page, click
+  **Set against bills** on that line (oldest bills or a chosen bill). **Change** on any payment / note
+  moves it to another bill or back on account.
+- **Credit & debit notes** (Accounts → Credit & debit notes; also buttons on Dealer Payments, Supplier
+  Payments, the supplier page and the dealer / distributor ledger) — the form asks the **taxable
+  value** and **GST rate**; GST and the total are worked out (GST can be typed for an odd amount).
+  Save always answers: if something is missing it says what.
+  - *Debit note to a dealer / distributor* (rate difference, short billing, interest on late payment,
+    freight, cheque bounce…): number JKDN/…; their outstanding goes **up** and they are notified.
+  - *Debit note to a supplier* (goods returned, short supply, rate billed too high…): our own number
+    JKSDN/…; it **reduces** what we owe, set against the bill it is for, the oldest bill or on account.
+  - Both show in the P&L under other income (ex-GST) and are cancelled with a reason (a reversing entry).
+- **Credit notes** —
   - *Given* to a dealer / distributor (defect, rate difference, scheme, goods returned…): from the
     partner's page → *Account ledger → Credit note*, or the register. Their outstanding falls at once
     and they are notified. A dealer under a distributor gets credit notes from that distributor.

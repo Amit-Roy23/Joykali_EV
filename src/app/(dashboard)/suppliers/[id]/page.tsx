@@ -2,28 +2,29 @@
 
 import React, { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Landmark, Plus, ReceiptText } from "lucide-react";
+import { ArrowLeft, FileMinus, Landmark, Plus, ReceiptText } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, cn } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader, Skeleton, StatCard } from "@/components/ui/kit";
 import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees, rupeesShort } from "@/components/workflow";
-import { CancelEntry, SupplierCreditNoteForm, SupplierOpeningForm, SupplierPaymentForm } from "@/components/supplierAccounts";
+import { CancelEntry, EntryUseForm, SupplierCreditNoteForm, SupplierDebitNoteForm, SupplierOpeningForm, SupplierPaymentForm } from "@/components/supplierAccounts";
 
-const KIND: Record<string, string> = { OPENING: "Opening balance", BILL: "Bill", PAYMENT: "Payment", CREDIT_NOTE: "Credit note" };
+const KIND: Record<string, string> = { OPENING: "Opening balance", BILL: "Bill", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note" };
 
-/** A supplier's account: bills, payments, credit notes and what is owed now. */
+/** A supplier's account: bills, payments, credit / debit notes and what is owed now. */
 export default function SupplierAccountPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { can } = useSession();
   const manage = can("accounts.manage");
   const [range, setRange] = useState({ from: "", to: "" });
   const [d, setD] = useState<any>(null);
-  const [reasons, setReasons] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<{ supplier: string[]; supplierDebit: string[] }>({ supplier: [], supplierDebit: [] });
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [form, setForm] = useState<"" | "pay" | "cn" | "opening">("");
+  const [form, setForm] = useState<"" | "pay" | "cn" | "dn" | "opening">("");
+  const [useOf, setUseOf] = useState<any>(null);
   const [cancel, setCancel] = useState<any>(null);
   const load = useCallback(() => {
     const q = new URLSearchParams(Object.entries(range).filter(([, v]) => v) as any);
@@ -31,7 +32,7 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
   }, [id, range]);
   useEffect(load, [load]);
   useEffect(() => {
-    api<any>("/api/credit-notes?reasons=1").then((r) => setReasons(r.reasons?.supplier || [])).catch(() => {});
+    api<any>("/api/credit-notes?reasons=1").then((r) => setReasons({ supplier: r.reasons?.supplier || [], supplierDebit: r.reasons?.supplierDebit || [] })).catch(() => {});
   }, []);
   const done = (m: string) => {
     setMsg(m);
@@ -59,6 +60,9 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
               <Button variant="outline" onClick={() => setForm("cn")} id="open-supplier-cn">
                 <ReceiptText className="h-4 w-4" /> Credit note received
               </Button>
+              <Button variant="outline" onClick={() => setForm("dn")} id="open-supplier-dn">
+                <FileMinus className="h-4 w-4" /> Debit note
+              </Button>
               <Button onClick={() => setForm("pay")} id="open-supplier-pay">
                 <Plus className="h-4 w-4" /> Pay
               </Button>
@@ -70,12 +74,12 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
       {msg && <Notice tone="success">{msg}</Notice>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Billed" value={rupeesShort(d.totals.billed)} sub={`${d.rows.filter((r: any) => r.kind === "BILL").length} bill(s)`} />
-        <StatCard label="Paid" value={rupeesShort(d.totals.paid)} tone="emerald" />
-        <StatCard label="Credit notes" value={rupeesShort(d.totals.creditNotes)} tone="brand" />
+        <StatCard label="Paid" value={rupeesShort(d.totals.paid)} tone="emerald" sub={d.totals.onAccount > 0 ? `${rupees(d.totals.onAccount)} on account` : undefined} />
+        <StatCard label="Credit / debit notes" value={rupeesShort(d.totals.creditNotes + (d.totals.debitNotes || 0))} sub={`CN ${rupees(d.totals.creditNotes)} · DN ${rupees(d.totals.debitNotes || 0)}`} tone="brand" />
         <StatCard
           label={d.totals.balance < 0 ? "Advance with supplier" : "Owed now"}
           value={rupeesShort(Math.abs(d.totals.balance))}
-          sub={d.totals.advance > 0 ? `${rupees(d.totals.advance)} not yet used on a bill` : `${d.unpaid.length} unpaid bill(s)`}
+          sub={d.totals.advance > 0 ? [d.totals.onAccount > 0 && `${rupees(d.totals.onAccount)} on account`, d.totals.advance - d.totals.onAccount > 0 && `${rupees(d.totals.advance - d.totals.onAccount)} advance`].filter(Boolean).join(" · ") + " — not yet used on a bill" : `${d.unpaid.length} unpaid bill(s)`}
           tone={d.totals.balance > 0 ? "amber" : d.totals.balance < 0 ? "sky" : "slate"}
         />
       </div>
@@ -149,7 +153,8 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
               <tr key={i}>
                 <td className="whitespace-nowrap px-3 py-2">{dt(r.date)}</td>
                 <td className="px-3 py-2">
-                  <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", r.kind === "BILL" || r.kind === "OPENING" ? "bg-amber-50 text-amber-800" : r.kind === "CREDIT_NOTE" ? "bg-brand-50 text-brand-800" : "bg-emerald-50 text-emerald-800")}>{KIND[r.kind]}</span>
+                  <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", r.kind === "BILL" || r.kind === "OPENING" ? "bg-amber-50 text-amber-800" : r.kind === "CREDIT_NOTE" || r.kind === "DEBIT_NOTE" ? "bg-brand-50 text-brand-800" : "bg-emerald-50 text-emerald-800")}>{KIND[r.kind]}</span>
+                  {r.onAccount && <span className="ml-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800">On account</span>}
                 </td>
                 <td className="px-3 py-2">
                   {r.kind === "BILL" ? (
@@ -161,17 +166,22 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
                   )}
                   <span className="block text-xs text-slate-500">
                     {r.detail}
-                    {r.unused > 0 ? ` · ${rupees(r.unused)} not yet used` : ""}
+                    {r.unused > 0 && !r.onAccount ? ` · ${rupees(r.unused)} not yet used` : ""}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right tabular">{r.credit ? rupees(r.credit) : ""}</td>
                 <td className="px-3 py-2 text-right tabular">{r.debit ? rupees(r.debit) : ""}</td>
                 <td className={cn("px-3 py-2 text-right font-semibold tabular", r.balance < 0 && "text-sky-700")}>{r.balance < 0 ? `Adv ${rupees(-r.balance)}` : rupees(r.balance)}</td>
                 <td className="px-3 py-2 text-right">
-                  {manage && r.id && (r.kind === "PAYMENT" || r.kind === "CREDIT_NOTE") && (
-                    <Button size="sm" variant="ghost" onClick={() => setCancel(r)}>
-                      Cancel
-                    </Button>
+                  {manage && r.id && ["PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"].includes(r.kind) && (
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setUseOf(r)} className="whitespace-nowrap">
+                        {r.onAccount ? "Set against bills" : "Change"}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setCancel(r)}>
+                        Cancel
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -188,7 +198,9 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
       </Card>
 
       <SupplierPaymentForm open={form === "pay"} onClose={() => setForm("")} onSaved={done} supplier={sup} />
-      <SupplierCreditNoteForm open={form === "cn"} onClose={() => setForm("")} onSaved={done} supplier={sup} reasons={reasons} />
+      <SupplierCreditNoteForm open={form === "cn"} onClose={() => setForm("")} onSaved={done} supplier={sup} reasons={reasons.supplier} />
+      <SupplierDebitNoteForm open={form === "dn"} onClose={() => setForm("")} onSaved={done} supplier={sup} reasons={reasons.supplierDebit} />
+      <EntryUseForm open={!!useOf} onClose={() => setUseOf(null)} onSaved={done} entry={useOf} supplierId={id} />
       <SupplierOpeningForm open={form === "opening"} onClose={() => setForm("")} onSaved={done} supplier={sup} current={d.openingEntry} />
       <CancelEntry
         open={!!cancel}
