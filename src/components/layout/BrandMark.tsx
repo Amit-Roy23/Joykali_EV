@@ -11,7 +11,7 @@ import { cn } from "@/components/ui/button";
 export function BrandLogo({ className }: { className?: string; tile?: boolean }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src="/brand/joykali-logo.png" alt="Joykali EV Mobility" className={cn("h-9 w-9 select-none rounded-full object-contain shadow-sm", className)} draggable={false} />
+    <img src="/brand/joykali-logo.png?v=2" alt="Joykali EV Mobility" className={cn("h-9 w-9 select-none rounded-full object-contain shadow-sm", className)} draggable={false} />
   );
 }
 
@@ -24,7 +24,7 @@ export function BrandMark({ tone = "dark", className }: { tone?: "dark" | "light
   return (
     <span className={cn("inline-flex h-14 items-center gap-3 select-none", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/joykali-logo.png" alt="" aria-hidden="true" className="h-full w-auto shrink-0 rounded-full object-contain shadow-md" draggable={false} />
+      <img src="/brand/joykali-logo.png?v=2" alt="" aria-hidden="true" className="h-full w-auto shrink-0 rounded-full object-contain shadow-md" draggable={false} />
       <span className="flex flex-col leading-none">
         <span className={cn("font-display text-[19px] font-extrabold tracking-[0.06em]", tone === "dark" ? "text-white" : "text-ink-900")}>JOYKALI</span>
         <span className={cn("mt-1 text-[11px] font-bold tracking-[0.2em]", tone === "dark" ? "text-[#f0c96b]" : "text-[#b8892a]")}>EV MOBILITY</span>
