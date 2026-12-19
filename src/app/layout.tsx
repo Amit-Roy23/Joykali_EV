@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     "Joykali EV Mobility — sales, dealer network, inventory, incentive schemes and payroll in one place.",
   applicationName: "Joykali EV",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: "/icons/icon-192.png?v=2", apple: "/icons/apple-touch-icon.png?v=2" },
   appleWebApp: { capable: true, title: "Joykali EV", statusBarStyle: "black-translucent" },
 };
 

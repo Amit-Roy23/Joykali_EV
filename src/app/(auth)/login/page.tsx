@@ -130,7 +130,7 @@ export default function LoginPage() {
         {/* decorative: the logo as a faint white watermark */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/brand/joykali-logo.png"
+          src="/brand/joykali-logo.png?v=2"
           alt=""
           aria-hidden="true"
           className="pointer-events-none absolute -right-24 -top-6 w-[26rem] opacity-[0.06] brightness-0 invert lg:-bottom-10 lg:top-auto lg:w-[34rem]"
