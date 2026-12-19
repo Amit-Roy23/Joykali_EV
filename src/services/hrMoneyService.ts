@@ -5,7 +5,7 @@ import { User } from "@/models/User";
 import { SalaryStructure } from "@/models/SalaryStructure";
 import { StoredFile } from "@/models/StoredFile";
 import { PayrollRun } from "@/models/PayrollRun";
-import { AdvanceLoan, EmployeeDocument, EMPLOYEE_DOC_TYPES, ExpenseClaim, Resignation } from "@/models/Hr";
+import { AdvanceLoan, EmployeeDocument, EMPLOYEE_DOC_TYPES, ExpenseClaim, Resignation, StaffNote } from "@/models/Hr";
 import { hasPermission } from "@/lib/rbac";
 import { logAudit } from "@/lib/audit";
 import { generateFyCode } from "@/lib/codeGenerator";
@@ -43,24 +43,50 @@ async function nextOpenPeriod() {
 /* ------------------------------------------------------------------ */
 
 export async function requestAdvance(user: JWTPayload, input: { kind: "ADVANCE" | "LOAN"; amountRupees: number; tenureMonths?: number; reason: string }) {
+  return createAdvance(user, { _id: user.userId, name: user.name }, input, false);
+}
+
+/**
+ * HR / Accounts enter an advance or loan for an employee who could not request it themselves.
+ * Same limits and the same Business Head → Managing Partner approval; when the person entering it
+ * is the Business Head or Managing Partner, their own signature is added straight away.
+ */
+export async function giveAdvance(user: JWTPayload, input: { employeeId: string; kind: "ADVANCE" | "LOAN"; amountRupees: number; tenureMonths?: number; reason: string }) {
+  if (!(await hasPermission(user.role, "hr.manage")) && !(await hasPermission(user.role, "accounts.manage"))) throw new HrError("Only HR or Accounts can enter an advance for an employee", 403);
+  if (!mongoose.isValidObjectId(input.employeeId)) throw new HrError("Choose the employee");
+  if (same(input.employeeId, user.userId)) throw new HrError("For yourself, request it from My HR");
+  const emp: any = await User.findById(input.employeeId).select("name status role").lean();
+  if (!emp || emp.status !== "ACTIVE") throw new HrError("Employee not found or not active", 404);
+  const a = await createAdvance(user, emp, input, true);
+  if ((await hasPermission(user.role, "approvals.sign")) && ["BUSINESS_HEAD", "MANAGING_PARTNER"].includes(user.role)) {
+    const { signApproval } = await import("./approvalService");
+    await signApproval("advance", String(a._id), user, "APPROVED", "Entered on the employee's behalf").catch(() => {});
+  }
+  const { notifyUsers } = await import("./notificationService");
+  await notifyUsers([emp._id], { kind: "payment", title: `${input.kind === "LOAN" ? "Loan" : "Salary advance"} entered for you: ₹${Math.round(a.amount / 100).toLocaleString("en-IN")}`, body: `${a.code} by ${user.name} · ${a.reason}. It is recovered from your salary once approved.`, href: "/me" }, user.userId);
+  return AdvanceLoan.findById(a._id).lean();
+}
+
+async function createAdvance(user: JWTPayload, emp: { _id: any; name: string }, input: { kind: "ADVANCE" | "LOAN"; amountRupees: number; tenureMonths?: number; reason: string }, onBehalf: boolean) {
+  const whose = onBehalf ? `${emp.name}'s` : "your";
   if (!["ADVANCE", "LOAN"].includes(input.kind)) throw new HrError("Choose advance or loan");
   const amount = rupeesToPaise(Number(input.amountRupees));
   if (!Number.isFinite(amount) || amount < 100000) throw new HrError("Minimum ₹1,000");
   if (!input.reason?.trim()) throw new HrError("Give a reason");
   const tenure = input.kind === "ADVANCE" ? 1 : Math.floor(Number(input.tenureMonths));
   if (input.kind === "LOAN" && (!Number.isFinite(tenure) || tenure < 2 || tenure > 24)) throw new HrError("Loan tenure must be 2–24 months");
-  const open = await AdvanceLoan.findOne({ employee: oid(user.userId), status: { $in: ["PENDING_APPROVAL", "ACTIVE"] } }).lean();
-  if (open) throw new HrError(`You already have ${open.code} open (balance ₹${Math.round(open.balance / 100).toLocaleString("en-IN")}). Clear it first.`, 409);
-  const s = await currentStructure(user.userId);
+  const open = await AdvanceLoan.findOne({ employee: oid(emp._id), status: { $in: ["PENDING_APPROVAL", "ACTIVE"] } }).lean();
+  if (open) throw new HrError(`${onBehalf ? emp.name + " already has" : "You already have"} ${open.code} open (balance ₹${Math.round(open.balance / 100).toLocaleString("en-IN")}). Clear it first.`, 409);
+  const s = await currentStructure(emp._id);
   const cfg = await hrSettings();
   const cap = input.kind === "ADVANCE" ? Math.floor((s.gross * cfg.maxAdvancePctOfGross) / 100) : s.gross * cfg.maxLoanMultipleOfGross;
-  if (amount > cap) throw new HrError(`${input.kind === "ADVANCE" ? "An advance" : "A loan"} can be at most ₹${Math.round(cap / 100).toLocaleString("en-IN")} for your salary`);
+  if (amount > cap) throw new HrError(`${input.kind === "ADVANCE" ? "An advance" : "A loan"} can be at most ₹${Math.round(cap / 100).toLocaleString("en-IN")} for ${whose} salary`);
   const emi = Math.ceil(amount / tenure);
-  if (input.kind === "LOAN" && emi > Math.floor(s.gross * 0.4)) throw new HrError("The monthly instalment would be over 40% of your gross pay; choose a longer tenure");
+  if (input.kind === "LOAN" && emi > Math.floor(s.gross * 0.4)) throw new HrError(`The monthly instalment would be over 40% of ${whose} gross pay; choose a longer tenure`);
   const a = await AdvanceLoan.create({
     code: await generateFyCode(input.kind === "ADVANCE" ? "ADVANCE" : "LOAN"),
-    employee: oid(user.userId),
-    employeeName: user.name,
+    employee: oid(emp._id),
+    employeeName: emp.name,
     kind: input.kind,
     amount,
     emi,
@@ -68,8 +94,9 @@ export async function requestAdvance(user: JWTPayload, input: { kind: "ADVANCE" 
     reason: input.reason.trim(),
     balance: amount,
     approvals: [],
+    ...(onBehalf ? { enteredBy: oid(user.userId), enteredByName: user.name } : {}),
   });
-  await logAudit({ user, action: "CREATE", resource: "PAYROLL", resourceId: String(a._id), after: { code: a.code, amount } });
+  await logAudit({ user, action: "CREATE", resource: "PAYROLL", resourceId: String(a._id), after: { code: a.code, amount, employee: emp.name, onBehalf } });
   return a;
 }
 
@@ -80,6 +107,85 @@ export async function activateAdvance(id: any) {
   a.status = "ACTIVE";
   a.startPeriod = await nextOpenPeriod();
   await a.save();
+}
+
+/* ------------------------------------------------------------------ */
+/* Staff credit / debit notes (settled through payroll)                  */
+/* ------------------------------------------------------------------ */
+
+export const STAFF_CREDIT_REASONS = ["Arrears / salary paid short", "Bonus / reward", "Allowance not paid", "Expense not claimed earlier", "Excess deduction refunded", "Other"];
+export const STAFF_DEBIT_REASONS = ["Cash shortage", "Damage / loss of company property", "Excess salary paid earlier", "Penalty / fine", "Mobile / SIM / fuel over limit", "Uniform / ID card / tools", "Other"];
+
+async function canManageNotes(user: JWTPayload) {
+  if (!(await hasPermission(user.role, "payroll.adjust")) && !(await hasPermission(user.role, "hr.manage"))) throw new HrError("Only HR, Accounts or the Business Head can enter staff notes", 403);
+}
+
+/** A credit (pay more) or debit (deduct) note on an employee's salary, applied in the next open payroll. */
+export async function createStaffNote(user: JWTPayload, input: { employeeId: string; kind: "CREDIT" | "DEBIT"; amountRupees: number | string; reason: string; narration?: string; date?: string; startPeriod?: string }) {
+  await canManageNotes(user);
+  if (!["CREDIT", "DEBIT"].includes(input.kind)) throw new HrError("Choose credit note or debit note");
+  if (!mongoose.isValidObjectId(input.employeeId)) throw new HrError("Choose the employee");
+  if (same(input.employeeId, user.userId)) throw new HrError("You cannot enter a note on your own salary");
+  const emp: any = await User.findById(input.employeeId).select("name employeeCode status").lean();
+  if (!emp || emp.status !== "ACTIVE") throw new HrError("Employee not found or not active", 404);
+  const amount = rupeesToPaise(Number(input.amountRupees));
+  if (!Number.isFinite(amount) || amount <= 0) throw new HrError("Enter the amount");
+  if (amount > 100000000) throw new HrError("Amount is too large");
+  const reasons = input.kind === "CREDIT" ? STAFF_CREDIT_REASONS : STAFF_DEBIT_REASONS;
+  if (!reasons.includes(input.reason)) throw new HrError(`Choose why the ${input.kind === "CREDIT" ? "credit" : "debit"} note is given`);
+  const narration = String(input.narration || "").trim();
+  if (input.reason === "Other" && narration.length < 3) throw new HrError("Write what the note is for");
+  const date = input.date || todayIst();
+  if (!YMD.test(date) || date > todayIst()) throw new HrError("Choose the date (not in the future)");
+  const open = await nextOpenPeriod();
+  const startPeriod = input.startPeriod && /^\d{4}-\d{2}$/.test(input.startPeriod) ? input.startPeriod : open;
+  if (startPeriod < open) throw new HrError(`Payroll for ${startPeriod} is already locked — the earliest month is ${open}`);
+  const note = await StaffNote.create({
+    code: await generateFyCode("STAFF_NOTE", new Date(`${date}T12:00:00+05:30`)),
+    employee: emp._id,
+    employeeName: emp.name,
+    employeeCode: emp.employeeCode,
+    kind: input.kind,
+    date,
+    amount,
+    reason: input.reason,
+    narration: narration || undefined,
+    startPeriod,
+    balance: amount,
+    applied: [],
+    createdBy: oid(user.userId),
+    byName: user.name,
+  });
+  await logAudit({ user, action: "CREATE", resource: "PAYROLL", resourceId: String(note._id), after: { code: note.code, employee: emp.name, kind: input.kind, amount, reason: input.reason, startPeriod } });
+  const { notifyUsers } = await import("./notificationService");
+  const rs = `₹${(amount / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  await notifyUsers(
+    [emp._id],
+    { kind: "payment", title: input.kind === "CREDIT" ? `Credit note ${note.code}: ${rs} will be added to your salary` : `Debit note ${note.code}: ${rs} will be deducted from your salary`, body: `${input.reason}${narration ? ` · ${narration}` : ""} · from the ${startPeriod} payroll · entered by ${user.name}`, href: "/me" },
+    user.userId
+  );
+  return note;
+}
+
+/** Cancel a note that has not been settled yet (nothing booked through a locked payroll). */
+export async function cancelStaffNote(user: JWTPayload, id: string, reason: string) {
+  await canManageNotes(user);
+  if (!mongoose.isValidObjectId(id)) throw new HrError("Note not found", 404);
+  if (String(reason || "").trim().length < 3) throw new HrError("Say why it is being cancelled");
+  const n = await StaffNote.findById(id);
+  if (!n) throw new HrError("Note not found", 404);
+  if (n.status !== "PENDING") throw new HrError(`Note is ${n.status.toLowerCase()}`);
+  if (n.applied.length) throw new HrError(`₹${(n.amount - n.balance) / 100} of it is already settled in a locked payroll — it cannot be cancelled now`);
+  n.status = "CANCELLED";
+  n.cancelReason = String(reason).trim();
+  await n.save();
+  await logAudit({ user, action: "CANCEL", resource: "PAYROLL", resourceId: id, after: { code: n.code, reason } });
+  return n;
+}
+
+/** Notes of these employees still to settle (from this month or earlier). */
+export function staffNotesFor(employeeIds: any[], period: string) {
+  return StaffNote.find({ employee: { $in: employeeIds.map(oid) }, status: "PENDING", startPeriod: { $lte: period } }).sort({ date: 1, createdAt: 1 }).lean();
 }
 
 /* ------------------------------------------------------------------ */
@@ -209,6 +315,16 @@ export async function settleHrOnPayrollLock(period: string, runId: any, entries:
       if (loan.balance <= 0) loan.status = "CLOSED";
       await loan.save({ session });
     }
+    for (const n of auto.notes || []) {
+      if (!(n.amount > 0)) continue;
+      const note = await StaffNote.findById(n.id).session(session ?? null);
+      if (!note || note.status !== "PENDING" || note.applied.some((x) => x.period === period)) continue;
+      const amt = Math.min(note.balance, n.amount);
+      note.applied.push({ period, amount: amt, payrollRun: runId, at: new Date() });
+      note.balance -= amt;
+      if (note.balance <= 0) note.status = "SETTLED";
+      await note.save({ session });
+    }
     if ((auto.claims || []).length) {
       await ExpenseClaim.updateMany({ _id: { $in: auto.claims.map((c: any) => c.id) }, status: "APPROVED" }, { $set: { status: "PAID", paidInPeriod: period } }, { session });
     }
@@ -238,6 +354,13 @@ export async function updateProfile(user: JWTPayload, employeeId: string, input:
     if (input.departmentId !== undefined) set.department = input.departmentId && mongoose.isValidObjectId(input.departmentId) ? oid(input.departmentId) : null;
     if (input.shiftId !== undefined) set.shift = input.shiftId && mongoose.isValidObjectId(input.shiftId) ? oid(input.shiftId) : null;
     if (input.attendanceMode) set.attendanceMode = ["OFFICE", "HYBRID", "NONE"].includes(input.attendanceMode) ? input.attendanceMode : "FIELD";
+    if (input.payrollExcluded !== undefined) {
+      const ex = input.payrollExcluded === true || input.payrollExcluded === "true";
+      const why = String(input.payrollExcludedReason || "").trim().slice(0, 200);
+      if (ex && why.length < 3) throw new HrError("Say why this employee is not on the payroll (e.g. contract — paid by voucher)");
+      set.payrollExcluded = ex;
+      set.payrollExcludedReason = ex ? why : "";
+    }
     if (input.noticeDays != null) set.noticeDays = Math.min(180, Math.max(0, Number(input.noticeDays)));
     if (input.uan !== undefined) {
       const uan = String(input.uan || "").replace(/\s/g, "");

@@ -36,9 +36,14 @@ export async function GET(
       .sort({ "employee.role": 1, "employee.name": 1 })
       .lean();
 
+    // staff set as "not on payroll" (Employees → HR), shown so nobody is missed by mistake
+    const { User } = await import("@/models/User");
+    const notOnPayroll = await User.find({ status: "ACTIVE", payrollExcluded: true }).select("name employeeCode designation payrollExcludedReason").sort({ name: 1 }).lean();
+
     return jsonResponse({
       run,
       entries,
+      notOnPayroll,
     });
   } catch (error: any) {
     return errorResponse(error.message || "Failed to fetch payroll details", 500);

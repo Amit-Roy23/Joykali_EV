@@ -15,9 +15,47 @@ import { periodFor } from "@/lib/period";
 import { withTransaction } from "@/lib/db";
 import { JWTPayload, EMPLOYEE_ROLES } from "@/types";
 import { rupeesToPaise } from "@/lib/money";
-import { hrClaimsFor, hrLoansFor, hrPayrollInputs, settleHrOnPayrollLock } from "./hrMoneyService";
+import { hrClaimsFor, hrLoansFor, hrPayrollInputs, settleHrOnPayrollLock, staffNotesFor } from "./hrMoneyService";
 import { hrSettings, monthAttendanceMany } from "./hrService";
 import mongoose from "mongoose";
+
+/** Payroll lines for staff credit / debit notes (not wages for PF / ESI). */
+function noteLines(notes: Array<{ id: any; code: string; kind: string; reason: string; due: number }>, by: mongoose.Types.ObjectId) {
+  return notes.map((n) => ({
+    amount: n.kind === "CREDIT" ? n.due : -n.due,
+    reason: `${n.kind === "CREDIT" ? "Credit" : "Debit"} note ${n.code} · ${n.reason}`,
+    addedBy: by,
+    addedAt: new Date(),
+    auto: true,
+    wage: false,
+    note: n.id,
+  }));
+}
+
+/**
+ * Work out the payslip with the notes; a debit note bigger than what is left of the month's pay is
+ * cut to fit (newest first) and the rest waits for the next payroll.
+ */
+function withNotes(compute: (adjustments: any[]) => ReturnType<typeof runPayslip>, base: any[], lines: any[]) {
+  let calc = compute([...base, ...lines]);
+  let short = calc.totalDeductions - calc.grossPay;
+  if (short > 0) {
+    lines = lines.map((l) => ({ ...l }));
+    for (let i = lines.length - 1; i >= 0 && short > 0; i--) {
+      if (lines[i].amount >= 0) continue;
+      const cut = Math.min(-lines[i].amount, short);
+      lines[i].amount += cut;
+      short -= cut;
+    }
+    lines = lines.filter((l) => l.amount !== 0);
+    calc = compute([...base, ...lines]);
+  }
+  return { calc, lines };
+}
+
+/** hrAuto.notes: what each note wants (due) and what this payslip settles (amount). */
+const noteRecord = (notes: any[], lines: any[]) =>
+  notes.map((n) => ({ id: n.id, code: n.code, kind: n.kind, reason: n.reason, due: n.due, amount: Math.abs(lines.find((l) => String(l.note) === String(n.id))?.amount || 0) }));
 
 export async function generateDraftPayrollRun(
   year: number,
@@ -52,7 +90,9 @@ export async function generateDraftPayrollRun(
 
     // Fetch active employees
     // Employees only — distributor logins are external partners, not on payroll.
-    const employees = await User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] } }).session(session ?? null).lean();
+    // Left out: staff not on the payroll (Employees → HR) and anyone skipped for this month.
+    const skippedIds = new Set((existingRun?.skipped || []).map((x: any) => String(x.employee)));
+    const employees = (await User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payrollExcluded: { $ne: true } }).session(session ?? null).lean()).filter((e: any) => !skippedIds.has(String(e._id)));
     const periodEnd = periodFor(year, month).end;
 
     // Create or find PayrollRun
@@ -106,11 +146,12 @@ export async function generateDraftPayrollRun(
     const entryOf = new Map<string, any>(
       ((await PayrollEntry.find({ payrollRun: payrollRun._id, employee: { $in: empIds } }).session(session ?? null)) as any[]).map((x) => [String(x.employee), x]),
     );
-    const [attList, hrCfg, allClaims, allLoans] = await Promise.all([
+    const [attList, hrCfg, allClaims, allLoans, allNotes] = await Promise.all([
       monthAttendanceMany(empIds, period),
       hrSettings(),
       hrClaimsFor(empIds, period),
       hrLoansFor(empIds, period),
+      staffNotesFor(empIds, period),
     ]);
     const mineOf = (list: any[], id: any) => list.filter((x) => String(x.employee) === String(id));
     const attOf = new Map(attList.map((a) => [String((a.employee as any)._id), a]));
@@ -161,7 +202,10 @@ export async function generateDraftPayrollRun(
         ...salaryStruct,
         setup: { source: setup.source, templateId: setup.templateId, earnings: earningsFull, deductions: setup.components.filter((c) => c.kind === "DEDUCTION"), statutory: setup.statutory },
       };
-      const calc = runPayslip(snapshot, { workingDays, lopDays, incentives: incentiveEarned, incentiveBreakdown, adjustments, tds, advanceRecovery });
+      const notes = mineOf(allNotes, emp._id).map((n: any) => ({ id: n._id, code: n.code, kind: n.kind, reason: n.reason, due: n.balance }));
+      const fitted = withNotes((adj) => runPayslip(snapshot, { workingDays, lopDays, incentives: incentiveEarned, incentiveBreakdown, adjustments: adj, tds, advanceRecovery }), adjustments, noteLines(notes, systemUser));
+      const calc = fitted.calc;
+      adjustments.push(...fitted.lines);
 
       const payslipCode = generatePayslipCode(year, month, emp.employeeCode);
 
@@ -190,6 +234,7 @@ export async function generateDraftPayrollRun(
             otPay: hr.otPay,
             claims: hr.claims,
             loans: hr.loans,
+            notes: noteRecord(notes, fitted.lines),
           },
           grossPay: calc.grossPay,
           totalDeductions: calc.totalDeductions,
@@ -269,6 +314,9 @@ export async function adjustPayrollEntry(
       });
     }
 
+    // staff note lines are re-fitted to the new figures below
+    const base = adjustments.filter((a: any) => !a.note);
+    const notes: any[] = (entry.hrAuto as any)?.notes || [];
     const tdsPaise = data.tds !== undefined ? rupeesToPaise(data.tds) : entry.deductions.tds;
     const advanceRecoveryPaise =
       data.advanceRecovery !== undefined
@@ -276,22 +324,29 @@ export async function adjustPayrollEntry(
         : entry.deductions.advanceRecovery;
 
     await ensureSnapshotSetup(entry, session);
-    const calc = runPayslip(entry.salaryStructureSnapshot, {
-      workingDays,
-      lopDays,
-      incentives: entry.earnings.incentives,
-      incentiveBreakdown: entry.earnings.incentiveBreakdown.map((b) => ({
-        schemeId: String(b.schemeId),
-        schemeName: b.schemeName,
-        amount: b.amount,
-      })),
-      adjustments,
-      tds: tdsPaise,
-      advanceRecovery: advanceRecoveryPaise,
-    });
+    const compute = (adj: any[]) =>
+      runPayslip(entry.salaryStructureSnapshot, {
+        workingDays,
+        lopDays,
+        incentives: entry.earnings.incentives,
+        incentiveBreakdown: entry.earnings.incentiveBreakdown.map((b) => ({
+          schemeId: String(b.schemeId),
+          schemeName: b.schemeName,
+          amount: b.amount,
+        })),
+        adjustments: adj,
+        tds: tdsPaise,
+        advanceRecovery: advanceRecoveryPaise,
+      });
+    const fitted = withNotes(compute, base, noteLines(notes, new mongoose.Types.ObjectId(user.userId)));
+    const calc = fitted.calc;
 
     applyCalc(entry, calc);
-    entry.adjustments = adjustments;
+    entry.adjustments = [...base, ...fitted.lines] as any;
+    if (notes.length) {
+      entry.hrAuto = { ...(entry.hrAuto as any), notes: noteRecord(notes, fitted.lines) };
+      entry.markModified("hrAuto");
+    }
     await entry.save({ session });
 
     // Recalculate run totals
@@ -312,6 +367,51 @@ export async function adjustPayrollEntry(
     await run.save({ session });
 
     return entry;
+  });
+}
+
+/**
+ * Leave an employee out of this month's run (no payslip, nothing paid, no advance recovered and no
+ * claim / note settled — they all wait for the next payroll), or bring them back.
+ */
+export async function skipPayrollEmployee(runId: string, employeeId: string, user: JWTPayload, input: { include?: boolean; reason?: string }) {
+  if (!mongoose.isValidObjectId(runId) || !mongoose.isValidObjectId(employeeId)) throw new Error("Not found");
+  const run = await PayrollRun.findById(runId);
+  if (!run) throw new Error("Payroll run not found");
+  if (run.status === "LOCKED") throw new Error("This payroll run is locked");
+  const list = run.skipped || [];
+  if (input.include) {
+    if (!list.some((x) => String(x.employee) === employeeId)) throw new Error("This employee is not skipped");
+    run.skipped = list.filter((x) => String(x.employee) !== employeeId) as any;
+    await run.save();
+    // Rebuild the run so their payslip is made again (others keep their manual changes).
+    return generateDraftPayrollRun(run.year, run.month, user, run.notes);
+  }
+  const reason = String(input.reason || "").trim();
+  if (reason.length < 3) throw new Error("Say why this employee gets no payslip this month");
+  if (list.some((x) => String(x.employee) === employeeId)) throw new Error("Already skipped");
+  const emp: any = await User.findById(employeeId).select("name employeeCode").lean();
+  if (!emp) throw new Error("Employee not found");
+  return withTransaction(async (session) => {
+    const r = await PayrollRun.findById(runId).session(session ?? null);
+    r!.skipped = [...(r!.skipped || []), { employee: emp._id, name: emp.name, employeeCode: emp.employeeCode, reason, byName: user.name, at: new Date() }] as any;
+    await PayrollEntry.deleteOne({ payrollRun: r!._id, employee: emp._id }, { session });
+    const all = await PayrollEntry.find({ payrollRun: r!._id }).session(session ?? null);
+    r!.totals = {
+      totalGross: all.reduce((s, e) => s + e.grossPay, 0),
+      totalDeductions: all.reduce((s, e) => s + e.totalDeductions, 0),
+      totalNet: all.reduce((s, e) => s + e.netPay, 0),
+      totalEmployees: all.length,
+    };
+    // the figures changed: signatures collected so far no longer hold
+    if (r!.status !== "DRAFT" || (r!.approvals?.length ?? 0) > 0) {
+      r!.status = "DRAFT";
+      r!.approvals = [];
+      r!.approvedBy = undefined;
+      r!.approvedAt = undefined;
+    }
+    await r!.save({ session });
+    return r!;
   });
 }
 

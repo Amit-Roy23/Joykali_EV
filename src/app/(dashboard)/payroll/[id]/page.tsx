@@ -43,6 +43,27 @@ export default function PayrollRunDetailPage({
   const [adjTds, setAdjTds] = useState(0);
   const [adjAdvance, setAdjAdvance] = useState(0);
   const [savingAdj, setSavingAdj] = useState(false);
+  const [skipFor, setSkipFor] = useState<any>(null);
+  const [skipReason, setSkipReason] = useState("");
+  const [skipErr, setSkipErr] = useState<string | null>(null);
+  const [skipBusy, setSkipBusy] = useState(false);
+  const skip = async (employeeId: string, include: boolean, reason?: string) => {
+    setSkipBusy(true);
+    setSkipErr(null);
+    try {
+      const res = await fetch(`/api/payroll/runs/${id}/skip`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employeeId, include, reason }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.success === false) throw new Error(j.error || "Failed");
+      setSkipFor(null);
+      setSkipReason("");
+      fetchRun();
+    } catch (e: any) {
+      if (include) alert(e.message);
+      else setSkipErr(e.message);
+    } finally {
+      setSkipBusy(false);
+    }
+  };
 
   const fetchRun = () => {
     setLoading(true);
@@ -348,6 +369,11 @@ export default function PayrollRunDetailPage({
                             <Edit2 className="w-3.5 h-3.5 mr-1" /> Adjust
                           </Button>
                         )}
+                        {!isLocked && can("payroll.adjust") && (
+                          <Button variant="ghost" size="sm" className="h-7 text-xs text-slate-500" title="No payslip for this employee this month" onClick={() => { setSkipErr(null); setSkipReason(""); setSkipFor(entry); }}>
+                            Skip
+                          </Button>
+                        )}
                         <a
                           href={`/api/payslips/${entry._id}/pdf`}
                           target="_blank"
@@ -367,6 +393,55 @@ export default function PayrollRunDetailPage({
           </Table>
         </CardContent>
       </Card>
+
+      {((run.skipped || []).length > 0 || (data.notOnPayroll || []).length > 0) && (
+        <Card id="payroll-skipped">
+          <CardHeader>
+            <CardTitle className="text-sm">No payslip this month</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {(run.skipped || []).map((s: any) => (
+              <div key={String(s.employee)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    {s.name} <span className="font-mono text-xs font-normal text-slate-400">{s.employeeCode}</span>
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Skipped for this month · {s.reason} · by {s.byName}. Their advance instalment, claims and staff notes wait for next month.
+                  </p>
+                </div>
+                {!isLocked && can("payroll.adjust") && (
+                  <Button size="sm" variant="outline" disabled={skipBusy} onClick={() => skip(String(s.employee), true)}>
+                    Include again
+                  </Button>
+                )}
+              </div>
+            ))}
+            {(data.notOnPayroll || []).map((u: any) => (
+              <div key={u._id} className="rounded-lg border border-dashed border-slate-200 px-3 py-2">
+                <p className="font-semibold text-slate-900">
+                  {u.name} <span className="font-mono text-xs font-normal text-slate-400">{u.employeeCode}</span>
+                </p>
+                <p className="text-xs text-slate-500">Not on payroll (set in Employees → HR){u.payrollExcludedReason ? ` · ${u.payrollExcludedReason}` : ""}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Modal isOpen={!!skipFor} onClose={() => setSkipFor(null)} title={skipFor ? `No payslip for ${skipFor.employee?.name} this month` : ""} description="They are left out of this run: no payslip, no salary paid, no advance instalment recovered; claims and staff notes wait for the next payroll. You can include them again until the run is locked. Approvals collected so far are cleared.">
+        <Label htmlFor="skip-reason">Why?</Label>
+        <Input id="skip-reason" className="mt-1" value={skipReason} onChange={(e) => setSkipReason(e.target.value)} placeholder="e.g. on long leave without pay / paid separately" />
+        {skipErr && <p className="mt-2 text-sm text-red-600">{skipErr}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setSkipFor(null)}>
+            Cancel
+          </Button>
+          <Button id="skip-save" disabled={skipBusy} onClick={() => (skipReason.trim().length < 3 ? setSkipErr("Write the reason") : skip(String(skipFor.employee?._id), false, skipReason))}>
+            No payslip this month
+          </Button>
+        </div>
+      </Modal>
 
       {/* Adjust Entry Modal */}
       <Modal

@@ -41,6 +41,8 @@ export interface ILedgerEntry extends Document {
   cnKind?: "MANUAL" | null;
   reason?: string;
   gstAmount?: number;
+  /** a credit / debit note with no GST at all (GST not applicable) */
+  nonGst?: boolean;
   against?: string;
   /** a hand credit note cancelled by a reversing entry */
   reversedBy?: string;
@@ -72,6 +74,7 @@ const LedgerEntrySchema = new Schema<ILedgerEntry>(
     cnKind: { type: String, enum: ["MANUAL", null], default: null },
     reason: { type: String, trim: true },
     gstAmount: { type: Number, default: 0, min: 0 },
+    nonGst: { type: Boolean, default: false },
     against: { type: String, trim: true },
     reversedBy: { type: String },
     reversal: { type: Boolean, default: false },

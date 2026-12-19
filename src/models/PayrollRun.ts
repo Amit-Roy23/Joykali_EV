@@ -25,6 +25,8 @@ export interface IPayrollRun extends Document {
   lockedBy?: mongoose.Types.ObjectId | null;
   lockedAt?: Date | null;
   notes?: string;
+  /** Employees left out of this month's run (no payslip), with why. */
+  skipped?: Array<{ employee: mongoose.Types.ObjectId; name: string; employeeCode?: string; reason: string; byName: string; at: Date }>;
   /** Net salaries paid out by Accounts after the run is locked. */
   payment?: PaymentStamp | null;
   createdAt: Date;
@@ -61,6 +63,15 @@ const PayrollRunSchema = new Schema<IPayrollRun>(
     lockedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     lockedAt: { type: Date, default: null },
     notes: { type: String },
+    skipped: {
+      type: [
+        new Schema(
+          { employee: { type: Schema.Types.ObjectId, ref: "User", required: true }, name: String, employeeCode: String, reason: { type: String, required: true }, byName: String, at: { type: Date, default: Date.now } },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     payment: { type: PaymentStampSchema, default: null },
   },
   { timestamps: true }

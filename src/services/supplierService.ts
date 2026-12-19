@@ -200,17 +200,23 @@ export interface SupplierCreditNoteInput {
   reason: string;
   purchaseId?: string | null;
   onAccount?: boolean;
+  nonGst?: boolean;
   narration?: string;
 }
 
 /** Amount (with GST) and the GST in it, checked. */
-function noteAmounts(input: { amountRupees: any; gstRupees?: any }, what: string) {
+function noteAmounts(input: { amountRupees: any; gstRupees?: any; nonGst?: any }, what: string) {
   const amount = toPaise(input.amountRupees);
+  if (input.nonGst === true || input.nonGst === "true") {
+    if (!Number.isFinite(amount) || amount <= 0) throw new SupplierError(`Enter the ${what} amount`);
+    if (input.gstRupees && Number(input.gstRupees) > 0) throw new SupplierError(`A non-GST ${what} cannot have GST in it`);
+    return { amount, gst: 0, nonGst: true };
+  }
   if (!Number.isFinite(amount) || amount <= 0) throw new SupplierError(`Enter the ${what} total (taxable value + GST)`);
   const gst = input.gstRupees === undefined || input.gstRupees === null || input.gstRupees === "" ? 0 : toPaise(input.gstRupees);
   if (!Number.isFinite(gst) || gst < 0) throw new SupplierError(`Enter the GST in the ${what} (0 if none)`);
   if (gst >= amount) throw new SupplierError(`GST (${rs(gst)}) must be less than the ${what} total (${rs(amount)}) — the total includes GST`);
-  return { amount, gst };
+  return { amount, gst, nonGst: false };
 }
 
 /** A credit note the supplier gave us: reduces what we owe, set against the bill it is for (or the oldest). */
@@ -222,7 +228,7 @@ export async function recordSupplierCreditNote(user: JWTPayload, input: Supplier
   const supplierRef = String(input.supplierRef || "").trim().toUpperCase();
   if (supplierRef.length < 2) throw new SupplierError("Enter the supplier's credit note number");
   if (await SupplierEntry.exists({ supplier: supplier._id, type: "CREDIT_NOTE", status: "ACTIVE", supplierRef })) throw new SupplierError(`Credit note ${supplierRef} from ${supplier.name} is already entered`, 409);
-  const { amount, gst } = noteAmounts(input, "credit note");
+  const { amount, gst, nonGst } = noteAmounts(input, "credit note");
   if (!SUPPLIER_CN_REASONS.includes(input.reason)) throw new SupplierError("Choose why the credit note was given");
   if (input.reason === "Other" && String(input.narration || "").trim().length < 3) throw new SupplierError("Write what the credit note is for");
   const onAccount = isOnAccount(input);
@@ -230,7 +236,7 @@ export async function recordSupplierCreditNote(user: JWTPayload, input: Supplier
   const code = await generateFyCode("SUPPLIER_CREDIT_NOTE", new Date(`${date}T12:00:00+05:30`));
   const entry = await withTransaction(async (session) => {
     const [e] = await SupplierEntry.create(
-      [{ code, supplier: supplier._id, type: "CREDIT_NOTE", date, amount, gstAmount: gst, supplierRef, reason: input.reason, purchase: purchase?._id || null, onAccount, narration: String(input.narration || "").trim() || undefined, allocations: [], createdBy: oid(user.userId), byName: user.name }],
+      [{ code, supplier: supplier._id, type: "CREDIT_NOTE", date, amount, gstAmount: gst, nonGst, supplierRef, reason: input.reason, purchase: purchase?._id || null, onAccount, narration: String(input.narration || "").trim() || undefined, allocations: [], createdBy: oid(user.userId), byName: user.name }],
       { session }
     );
     if (!onAccount) await allocate(e, session, purchase ? String(purchase._id) : null);
@@ -276,7 +282,7 @@ export async function recordSupplierDebitNote(user: JWTPayload, input: SupplierD
   const supplier = await supplierOf(input.supplierId);
   const date = input.date || today();
   if (!YMD.test(date) || date > today()) throw new SupplierError("Choose the debit note date (not in the future)");
-  const { amount, gst } = noteAmounts(input, "debit note");
+  const { amount, gst, nonGst } = noteAmounts(input, "debit note");
   if (!SUPPLIER_DN_REASONS.includes(input.reason)) throw new SupplierError("Choose why the debit note is raised");
   const narration = String(input.narration || "").trim();
   if (input.reason === "Other" && narration.length < 3) throw new SupplierError("Write what the debit note is for");
@@ -286,7 +292,7 @@ export async function recordSupplierDebitNote(user: JWTPayload, input: SupplierD
   const code = await generateFyCode("SUPPLIER_DEBIT_NOTE", new Date(`${date}T12:00:00+05:30`));
   const entry = await withTransaction(async (session) => {
     const [e] = await SupplierEntry.create(
-      [{ code, supplier: supplier._id, type: "DEBIT_NOTE", date, amount, gstAmount: gst, supplierRef, reason: input.reason, purchase: purchase?._id || null, onAccount, narration: narration || undefined, allocations: [], createdBy: oid(user.userId), byName: user.name }],
+      [{ code, supplier: supplier._id, type: "DEBIT_NOTE", date, amount, gstAmount: gst, nonGst, supplierRef, reason: input.reason, purchase: purchase?._id || null, onAccount, narration: narration || undefined, allocations: [], createdBy: oid(user.userId), byName: user.name }],
       { session }
     );
     if (!onAccount) await allocate(e, session, purchase ? String(purchase._id) : null);

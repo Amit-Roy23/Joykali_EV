@@ -59,7 +59,7 @@ function PartnerTable({ id, rows, kind, canCancel, onCancel }: { id: string; row
                 {!r.manual && <span className="block text-slate-400">made by the system</span>}
                 {r.cancelled && <span className="block">cancelled</span>}
               </td>
-              <td className="px-3 py-2 text-right tabular">{r.gst ? rupees(r.gst) : "—"}</td>
+              <td className="px-3 py-2 text-right tabular">{r.nonGst ? <span className="text-xs text-slate-500">Non-GST</span> : r.gst ? rupees(r.gst) : "—"}</td>
               <td className={cn("px-3 py-2 text-right font-semibold tabular", r.cancelled && "line-through")}>{rupees(r.amount)}</td>
               <td className="px-3 py-2 text-right">
                 {canCancel && r.manual && !r.cancelled && (
@@ -119,7 +119,7 @@ function SupplierTable({ id, rows, kind, canCancel, onCancel }: { id: string; ro
                 {r.unused > 0 && <span className="block text-sky-700">{r.onAccount ? `${rupees(r.unused)} on account` : `${rupees(r.unused)} not yet used on a bill`}</span>}
                 {r.status === "CANCELLED" && <span className="block">cancelled: {r.cancelReason}</span>}
               </td>
-              <td className="px-3 py-2 text-right tabular">{r.gstAmount ? rupees(r.gstAmount) : "—"}</td>
+              <td className="px-3 py-2 text-right tabular">{r.nonGst ? <span className="text-xs text-slate-500">Non-GST</span> : r.gstAmount ? rupees(r.gstAmount) : "—"}</td>
               <td className={cn("px-3 py-2 text-right font-semibold tabular", r.status === "CANCELLED" && "line-through")}>{rupees(r.amount)}</td>
               <td className="px-3 py-2 text-right">
                 {canCancel && r.status === "ACTIVE" && (

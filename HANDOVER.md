@@ -192,6 +192,29 @@ not the demo password.
 - **ASM warehouse access** — **Employees → the ASM → Warehouse access**: tick the warehouses that
   ASM may see and sell from. Nothing ticked = all warehouses.
 
+## Staff advances, staff notes, payslip skip, non-GST notes, logo
+
+- **Give an advance / loan for an employee** (HR or Accounts) — **People → Advances, Claims & Staff
+  Notes → Give advance / loan**. For someone who could not request it themselves. Same limits and the
+  same Business Head → Managing Partner approval (if the BH enters it, their signature is added at
+  once). After approval Accounts pays it from the Payments desk; it is recovered from salary as usual.
+- **Staff credit / debit notes** — same page → *Credit note* (money owed to the employee: arrears,
+  bonus, allowance missed) or *Debit note* (cash short, damage, excess paid, fine). Number JKSTN/….
+  It goes into the next payroll that is not locked (or the month you choose): a credit note is added
+  to pay, a debit note is deducted, each as its own line on the payslip. A debit note bigger than that
+  month's pay takes what is left and the rest is deducted the next month. Booked when the payroll is
+  locked; until then it can be cancelled. The employee gets a notification.
+- **No payslip for someone** —
+  - *One month only*: open the payroll run → **Skip** on that employee → reason. No payslip, no salary,
+    no advance instalment that month (claims and staff notes wait for next month). *Include again*
+    until the run is locked. Skipping clears the approvals collected so far.
+  - *Every month* (paid outside payroll): **Employees → the person → HR record → Payroll: Not on
+    payroll**, with the reason. They are listed under "No payslip this month" on every run.
+- **Non-GST credit / debit notes** — dealer and supplier note forms have **With GST / Non-GST**. A
+  non-GST note asks only the amount; the register shows "Non-GST".
+- **Logo** — the gold Joykali EV Mobility seal is used in the app, login page, phone app icon and all
+  PDFs (invoices, challans, payslips, ID cards, no-dues).
+
 ## Speed — keep the database next to the server
 
 Every screen asks the database several questions, and each question travels from the Vercel server to

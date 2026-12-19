@@ -2,7 +2,7 @@ import React from "react";
 import { cn } from "@/components/ui/button";
 
 /**
- * Joykali EV Mobility logo: the round gold "JEM" badge on navy.
+ * Joykali EV Mobility logo: the round gold "JEM" seal on a white disc.
  * Files: /public/brand/joykali-logo.png (badge, transparent corners), joykali-logo-hd.png (print),
  * joykali-icon-512.png (square app icon).
  */
