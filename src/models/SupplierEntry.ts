@@ -35,6 +35,8 @@ export interface ISupplierEntry extends Document {
   reason?: string;
   purchase?: mongoose.Types.ObjectId | null;
   gstAmount?: number;
+  /** a credit / debit note with no GST at all */
+  nonGst?: boolean;
   narration?: string;
   /** kept on account: not set against bills automatically */
   onAccount?: boolean;
@@ -72,6 +74,7 @@ const SupplierEntrySchema = new Schema<ISupplierEntry>(
     reason: { type: String, trim: true },
     purchase: { type: Schema.Types.ObjectId, ref: "Purchase", default: null },
     gstAmount: { type: Number, default: 0, min: 0 },
+    nonGst: { type: Boolean, default: false },
     narration: { type: String, trim: true },
     onAccount: { type: Boolean, default: false },
     allocations: { type: [AllocationSchema], default: [] },

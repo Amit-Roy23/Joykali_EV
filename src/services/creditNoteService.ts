@@ -39,13 +39,18 @@ async function canIssue(user: JWTPayload, what = "credit notes") {
 }
 
 /** Amount (with GST) and the GST in it, checked. */
-function noteAmounts(input: { amountRupees: any; gstRupees?: any }, what: string) {
+function noteAmounts(input: { amountRupees: any; gstRupees?: any; nonGst?: any }, what: string) {
   const amount = toPaise(input.amountRupees);
+  if (input.nonGst === true || input.nonGst === "true") {
+    if (!Number.isFinite(amount) || amount <= 0) throw new CreditNoteError(`Enter the ${what} amount`);
+    if (input.gstRupees && Number(input.gstRupees) > 0) throw new CreditNoteError(`A non-GST ${what} cannot have GST in it`);
+    return { amount, gst: 0, nonGst: true };
+  }
   if (!Number.isFinite(amount) || amount <= 0) throw new CreditNoteError(`Enter the ${what} total (taxable value + GST)`);
   const gst = input.gstRupees === undefined || input.gstRupees === null || input.gstRupees === "" ? 0 : toPaise(input.gstRupees);
   if (!Number.isFinite(gst) || gst < 0) throw new CreditNoteError(`Enter the GST in the ${what} (0 if none)`);
   if (gst >= amount) throw new CreditNoteError(`GST (${rs(gst)}) must be less than the ${what} total (${rs(amount)}) — the total includes GST`);
-  return { amount, gst };
+  return { amount, gst, nonGst: false };
 }
 
 /** The partner a note is for: a company-direct dealer / distributor (not one buying from another partner). */
@@ -66,6 +71,8 @@ export interface PartnerCreditNoteInput {
   reason: string;
   against?: string;
   narration?: string;
+  /** no GST on this note */
+  nonGst?: boolean;
 }
 
 export async function issuePartnerCreditNote(user: JWTPayload, input: PartnerCreditNoteInput) {
@@ -73,7 +80,7 @@ export async function issuePartnerCreditNote(user: JWTPayload, input: PartnerCre
   const party = await notePartner(input, "credit note");
   const date = input.date || istDay(new Date());
   if (!YMD.test(date) || date > istDay(new Date())) throw new CreditNoteError("Choose the credit note date (not in the future)");
-  const { amount, gst } = noteAmounts(input, "credit note");
+  const { amount, gst, nonGst } = noteAmounts(input, "credit note");
   if (!PARTNER_CN_REASONS.includes(input.reason)) throw new CreditNoteError("Choose why the credit note is given");
   const narration = String(input.narration || "").trim();
   if (input.reason === "Other" && narration.length < 3) throw new CreditNoteError("Write what the credit note is for");
@@ -90,6 +97,7 @@ export async function issuePartnerCreditNote(user: JWTPayload, input: PartnerCre
     cnKind: "MANUAL",
     reason: input.reason,
     gstAmount: gst,
+    nonGst,
     against: against || undefined,
     narration: [input.reason, against && `against ${against}`, narration].filter(Boolean).join(" · "),
     createdBy: oid(user.userId),
@@ -106,7 +114,7 @@ export async function issuePartnerDebitNote(user: JWTPayload, input: PartnerCred
   const party = await notePartner(input, "debit note");
   const date = input.date || istDay(new Date());
   if (!YMD.test(date) || date > istDay(new Date())) throw new CreditNoteError("Choose the debit note date (not in the future)");
-  const { amount, gst } = noteAmounts(input, "debit note");
+  const { amount, gst, nonGst } = noteAmounts(input, "debit note");
   if (!PARTNER_DN_REASONS.includes(input.reason)) throw new CreditNoteError("Choose why the debit note is raised");
   const narration = String(input.narration || "").trim();
   if (input.reason === "Other" && narration.length < 3) throw new CreditNoteError("Write what the debit note is for");
@@ -123,6 +131,7 @@ export async function issuePartnerDebitNote(user: JWTPayload, input: PartnerCred
     cnKind: "MANUAL",
     reason: input.reason,
     gstAmount: gst,
+    nonGst,
     against: against || undefined,
     narration: [input.reason, against && `against ${against}`, narration].filter(Boolean).join(" · "),
     createdBy: oid(user.userId),
@@ -212,6 +221,7 @@ export async function creditNoteRegister(q: { from?: string; to?: string }) {
     partyName: names.get(String(g.party)) || "Partner",
     amount: g.credit,
     gst: g.gstAmount || 0,
+    nonGst: !!g.nonGst,
     reason: g.reason || (g.deliveryOrder ? "Short delivery (GRN)" : g.narration?.includes("ommission") ? "Target commission" : g.narration || ""),
     against: g.against || "",
     manual: g.cnKind === "MANUAL",
@@ -226,6 +236,7 @@ export async function creditNoteRegister(q: { from?: string; to?: string }) {
     partyName: names.get(String(g.party)) || "Partner",
     amount: g.debit,
     gst: g.gstAmount || 0,
+    nonGst: !!g.nonGst,
     reason: g.reason || g.narration || "",
     against: g.against || "",
     manual: true,

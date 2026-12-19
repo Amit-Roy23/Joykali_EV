@@ -28,6 +28,9 @@ export interface IUser extends Document {
   shift?: mongoose.Types.ObjectId | null;
   /** FIELD staff punch anywhere (location recorded); OFFICE staff must be inside the office radius. */
   attendanceMode?: "FIELD" | "OFFICE" | "HYBRID" | "NONE";
+  /** Not on the monthly payroll: no payslip is made (e.g. paid outside payroll). */
+  payrollExcluded?: boolean;
+  payrollExcludedReason?: string;
   profile?: {
     dob?: string;
     gender?: string;
@@ -77,6 +80,8 @@ const UserSchema = new Schema<IUser>(
     department: { type: Schema.Types.ObjectId, ref: "Department", default: null, index: true },
     shift: { type: Schema.Types.ObjectId, ref: "Shift", default: null },
     attendanceMode: { type: String, enum: ["FIELD", "OFFICE", "HYBRID", "NONE"], default: "FIELD" },
+    payrollExcluded: { type: Boolean, default: false },
+    payrollExcludedReason: { type: String, trim: true, default: "" },
     profile: {
       dob: String,
       gender: String,

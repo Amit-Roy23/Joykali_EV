@@ -28,6 +28,8 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
     esiNumber: employee.esiNumber || "",
     dob: employee.profile?.dob || "",
     gender: employee.profile?.gender || "",
+    payrollExcluded: !!employee.payrollExcluded,
+    payrollExcludedReason: employee.payrollExcludedReason || "",
   });
   const id = String(employee._id);
   const load = useCallback(() => {
@@ -120,6 +122,17 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
               <option>Male</option>
               <option>Other</option>
             </select>
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Payroll</Label>
+            <select id="hr-payroll" className="field" disabled={!isHr} value={f.payrollExcluded ? "OFF" : "ON"} onChange={(e) => setF({ ...f, payrollExcluded: e.target.value === "OFF" })}>
+              <option value="ON">On payroll — payslip every month</option>
+              <option value="OFF">Not on payroll — no payslip (paid some other way)</option>
+            </select>
+            {f.payrollExcluded && (
+              <Input id="hr-payroll-why" disabled={!isHr} value={f.payrollExcludedReason} onChange={(e) => setF({ ...f, payrollExcludedReason: e.target.value })} placeholder="Why? e.g. contract — paid by voucher" />
+            )}
+            <p className="text-xs text-slate-500">To leave someone out for one month only, use “Skip” on that month&apos;s payroll run instead.</p>
           </div>
           {isHr && (
             <Button size="sm" className="sm:col-span-2 sm:justify-self-start" onClick={save}>

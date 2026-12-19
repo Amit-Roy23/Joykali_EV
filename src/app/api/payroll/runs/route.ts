@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
 
     return jsonResponse(run, undefined, 201);
   } catch (error: any) {
-    return errorResponse(error.message || "Failed to generate payroll run", 500);
+    return errorResponse(error.message || "Failed to generate payroll run", /LOCKED|Month must/.test(error.message || "") ? 409 : 500);
   }
 }
 

@@ -293,6 +293,9 @@ export interface IAdvanceLoan extends Document {
   recoveries: Array<{ period: string; amount: number; payrollRun?: mongoose.Types.ObjectId; at: Date; note?: string }>;
   /** Paid out to the employee by Accounts (cash or bank). */
   disbursement?: PaymentStamp | null;
+  /** entered by HR / Accounts for the employee (they did not request it themselves) */
+  enteredBy?: mongoose.Types.ObjectId | null;
+  enteredByName?: string;
   createdAt: Date;
 }
 export const AdvanceLoan = model<IAdvanceLoan>(
@@ -312,6 +315,8 @@ export const AdvanceLoan = model<IAdvanceLoan>(
       startPeriod: { type: String },
       balance: { type: Number, required: true },
       disbursement: { type: PaymentStampSchema, default: null },
+      enteredBy: ref("User", { default: null }),
+      enteredByName: { type: String },
       recoveries: [
         new Schema(
           { period: String, amount: Number, payrollRun: { type: Schema.Types.ObjectId, ref: "PayrollRun" }, at: Date, note: String },
@@ -471,3 +476,55 @@ const EmployeeTargetSchema = new Schema<IEmployeeTarget>(
 );
 EmployeeTargetSchema.index({ employee: 1, period: 1 }, { unique: true });
 export const EmployeeTarget = model<IEmployeeTarget>("EmployeeTarget", EmployeeTargetSchema);
+
+/* ---------------- Staff credit / debit notes ---------------- */
+/**
+ * A note on an employee's salary account, settled through payroll:
+ *  - CREDIT: the company owes the employee more (arrears, bonus, allowance missed) — added to pay
+ *  - DEBIT: the employee owes the company (cash short, damage, excess paid) — deducted from pay
+ * Applied in the first open payroll from `startPeriod`; a debit larger than the month's pay is
+ * recovered over the following months. Booked when the payroll is locked.
+ */
+export interface IStaffNote extends Document {
+  code: string;
+  employee: mongoose.Types.ObjectId;
+  employeeName: string;
+  employeeCode?: string;
+  kind: "CREDIT" | "DEBIT";
+  date: string;
+  amount: number; // paise
+  reason: string;
+  narration?: string;
+  startPeriod: string; // YYYY-MM
+  balance: number; // still to settle
+  applied: Array<{ period: string; amount: number; payrollRun?: mongoose.Types.ObjectId; at: Date }>;
+  status: "PENDING" | "SETTLED" | "CANCELLED";
+  cancelReason?: string;
+  createdBy?: mongoose.Types.ObjectId;
+  byName?: string;
+  createdAt: Date;
+}
+export const StaffNote = model<IStaffNote>(
+  "StaffNote",
+  new Schema<IStaffNote>(
+    {
+      code: { type: String, required: true, unique: true },
+      employee: ref("User", { required: true, index: true }),
+      employeeName: { type: String, required: true },
+      employeeCode: { type: String },
+      kind: { type: String, enum: ["CREDIT", "DEBIT"], required: true },
+      date: { type: String, required: true },
+      amount: { type: Number, required: true, min: 1 },
+      reason: { type: String, required: true },
+      narration: { type: String },
+      startPeriod: { type: String, required: true, index: true },
+      balance: { type: Number, required: true, min: 0 },
+      applied: [new Schema({ period: String, amount: Number, payrollRun: { type: Schema.Types.ObjectId, ref: "PayrollRun" }, at: Date }, { _id: false })],
+      status: { type: String, enum: ["PENDING", "SETTLED", "CANCELLED"], default: "PENDING", index: true },
+      cancelReason: { type: String },
+      createdBy: ref("User"),
+      byName: { type: String },
+    },
+    { timestamps: true }
+  )
+);

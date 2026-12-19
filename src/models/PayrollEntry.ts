@@ -30,6 +30,8 @@ export interface IAdjustment {
   /** Added automatically from HR (overtime, reimbursements); replaced on every regeneration. */
   auto?: boolean;
   wage?: boolean;
+  /** the staff credit / debit note this line comes from */
+  note?: mongoose.Types.ObjectId | null;
 }
 
 export interface IPayrollEntry extends Document {
@@ -69,6 +71,7 @@ const AdjustmentSchema = new Schema<IAdjustment>(
     auto: { type: Boolean, default: false },
     /** false = not wages for ESI (e.g. travel allowance). */
     wage: { type: Boolean, default: true },
+    note: { type: Schema.Types.ObjectId, ref: "StaffNote", default: null },
   },
   { _id: false }
 );

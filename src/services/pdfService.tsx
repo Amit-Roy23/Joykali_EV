@@ -352,10 +352,23 @@ export const PayslipDocument: React.FC<PayslipPDFProps> = (props) => {
                 <Text style={styles.colAmount}>{formatINR(l.amount)}</Text>
               </View>
             ))}
+            {(props.adjustments || [])
+              .filter((a) => a.amount < 0)
+              .map((a, i) => (
+                <View key={`d${i}`} style={styles.tableRow}>
+                  <Text style={styles.colDesc}>{a.reason}</Text>
+                  <Text style={styles.colAmount}>{formatINR(-a.amount)}</Text>
+                </View>
+              ))}
             <View style={styles.tableRow}>
               <Text style={styles.colDesc}>Advance / Other Deductions</Text>
               <Text style={styles.colAmount}>
-                {formatINR(props.deductions.advanceRecovery + props.deductions.other - (props.deductionLines || []).reduce((s, l) => s + l.amount, 0))}
+                {formatINR(
+                  props.deductions.advanceRecovery +
+                    props.deductions.other -
+                    (props.deductionLines || []).reduce((s, l) => s + l.amount, 0) -
+                    (props.adjustments || []).filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
+                )}
               </Text>
             </View>
 

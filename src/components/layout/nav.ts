@@ -149,7 +149,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "My HR", href: "/me", icon: Fingerprint, permission: "hr.self", audience: "staff" },
       { title: "HR & Attendance", href: "/hr", icon: CalendarClock, permission: "attendance.team", audience: "staff" },
-      { title: "Advances & Claims", href: "/hr/money", icon: Coins, permission: ["attendance.team", "hr.manage", "approvals.sign"], audience: "staff" },
+      { title: "Advances, Claims & Staff Notes", href: "/hr/money", icon: Coins, permission: ["attendance.team", "hr.manage", "approvals.sign", "accounts.manage", "payroll.adjust"], audience: "staff" },
       { title: "Exits", href: "/hr/exits", icon: DoorOpen, permission: ["attendance.team", "hr.manage", "approvals.sign"], audience: "staff" },
       { title: "No Dues Certificates", href: "/hr/no-dues", icon: FileCheck2, permission: ["hr.manage", "approvals.sign"], audience: "staff" },
     ],
