@@ -31,6 +31,10 @@ export interface IUser extends Document {
   /** Not on the monthly payroll: no payslip is made (e.g. paid outside payroll). */
   payrollExcluded?: boolean;
   payrollExcludedReason?: string;
+  /** How absence becomes loss of pay for this person; DEFAULT = the company rule in HR setup. */
+  payRule?: "DEFAULT" | "STANDARD" | "NO_WORK_NO_PAY" | "PAID_OFFS";
+  /** PAID_OFFS: own number of days off a month (null = the company number). */
+  paidOffsPerMonth?: number | null;
   profile?: {
     dob?: string;
     gender?: string;
@@ -82,6 +86,8 @@ const UserSchema = new Schema<IUser>(
     attendanceMode: { type: String, enum: ["FIELD", "OFFICE", "HYBRID", "NONE"], default: "FIELD" },
     payrollExcluded: { type: Boolean, default: false },
     payrollExcludedReason: { type: String, trim: true, default: "" },
+    payRule: { type: String, enum: ["DEFAULT", "STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"], default: "DEFAULT" },
+    paidOffsPerMonth: { type: Number, default: null, min: 0, max: 15 },
     profile: {
       dob: String,
       gender: String,

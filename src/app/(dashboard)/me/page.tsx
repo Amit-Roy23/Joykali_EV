@@ -26,7 +26,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { PageSkeleton } from "@/components/ui/kit";
 import { Modal } from "@/components/ui/modal";
 import { api, dt, Notice, rupees } from "@/components/workflow";
-import { DAY_STYLE, DAY_LABEL, MonthGrid, hm } from "@/components/hr";
+import { DAY_STYLE, DAY_LABEL, MonthGrid, hm, payRuleText } from "@/components/hr";
 
 type Tab = "today" | "attendance" | "leave" | "money" | "profile";
 const TABS: Array<[Tab, string, any]> = [
@@ -293,7 +293,11 @@ export default function MyHrPage() {
             {[
               ["Present", s.present, `of ${s.workingDays} working days`],
               ["Late marks", s.lateCount, s.latePenaltyLop ? `${s.latePenaltyLop} day cut` : "every 3rd = ½ day"],
-              ["Leave left", d.balances.filter((b: any) => b.paid).reduce((t: number, b: any) => t + (b.available || 0), 0), "paid days this year"],
+              s.rule === "NO_WORK_NO_PAY"
+                ? ["Paid leave", "—", "no work, no pay"]
+                : s.rule === "PAID_OFFS"
+                  ? ["Days off left", Math.max(0, s.paidOffsAllowed - s.paidOffsUsed), `of ${s.paidOffsAllowed} this month, no pay cut`]
+                  : ["Leave left", d.balances.filter((b: any) => b.paid).reduce((t: number, b: any) => t + (b.available || 0), 0), "paid days this year"],
               ["Loss of pay", s.lop, d.month.tracking ? "this month so far" : "attendance not yet in use"],
             ].map(([l, v, sub]) => (
               <div key={l as string} className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card">
@@ -363,6 +367,7 @@ export default function MyHrPage() {
                 </span>
               ))}
           </div>
+          {d.month.tracking && payRuleText(s) && <p id="me-pay-rule" className="mt-3 text-xs text-slate-500">Pay rule: {payRuleText(s)}</p>}
           <dl className="mt-4 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             {[
               ["Present", s.present],

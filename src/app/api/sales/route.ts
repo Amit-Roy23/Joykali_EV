@@ -100,6 +100,16 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // recorded from a quotation: mark it converted (never undoes the sale)
+    if (typeof body.quotationId === "string" && body.quotationId) {
+      try {
+        const { markQuotationSold } = await import("@/services/quotationService");
+        await markQuotationSold(auth.user, body.quotationId, sale as any);
+      } catch (e) {
+        console.error("quotation link failed", e);
+      }
+    }
+
     return jsonResponse(sale, undefined, 201);
   } catch (error: any) {
     return errorResponse(error.message || "Failed to record sale", error.status || (/stock|serial|battery|GSTIN|discount|quantity|Choose|locked|before this vehicle|future|date|chassis|warehouse/i.test(error.message || "") ? 400 : 500));

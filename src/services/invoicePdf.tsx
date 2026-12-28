@@ -1,3 +1,4 @@
+import { STATE_NAMES } from "@/lib/gstDocs";
 import React from "react";
 import { chassisText, numberText } from "@/lib/vehicleNo";
 import { Document, Image, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
@@ -30,13 +31,7 @@ export interface CompanyProfile {
   bank?: { bankName?: string; branch?: string; accountName?: string; accountNo?: string; ifsc?: string } | null;
 }
 
-export const STATE_NAMES: Record<string, string> = {
-  "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan",
-  "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura",
-  "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat",
-  "26": "Dadra & Nagar Haveli and Daman & Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry",
-  "36": "Telangana", "37": "Andhra Pradesh",
-};
+export { STATE_NAMES };
 
 /** Company details + invoice bank (settings, else the default bank account in Accounts). */
 export async function loadCompany(): Promise<CompanyProfile> {
@@ -94,6 +89,10 @@ export interface GstInvoiceData {
   footer?: string;
   /** Print the Joykali logo (false on partner-to-partner invoices, where the seller is the partner). */
   showLogo?: boolean;
+  /** Own terms (quotations); default = the invoice terms from settings. */
+  terms?: string[];
+  /** Quotations: totals say "quoted total". */
+  quotation?: boolean;
 }
 
 const n2 = (p: number) => (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -327,7 +326,7 @@ function GstInvoice({ d }: { d: GstInvoiceData }) {
                 </View>
               ))}
               <View style={s.grand}>
-                <Text style={[s.bold, { fontSize: 10 }]}>{d.notCharged ? "VALUE" : "GRAND TOTAL"}</Text>
+                <Text style={[s.bold, { fontSize: 10 }]}>{d.notCharged ? "VALUE" : d.quotation ? "QUOTED TOTAL" : "GRAND TOTAL"}</Text>
                 <Text style={[s.bold, { fontSize: 10 }]}>{n2(grand)}</Text>
               </View>
             </View>
@@ -340,7 +339,7 @@ function GstInvoice({ d }: { d: GstInvoiceData }) {
           <View style={s.bottom}>
             <View style={s.terms}>
               <Text style={s.h}>Terms & Conditions</Text>
-              {(c.terms.length ? c.terms : ["Goods once sold will not be taken back.", "Subject to local jurisdiction."]).map((t, i) => (
+              {(d.terms?.length ? d.terms : c.terms.length ? c.terms : ["Goods once sold will not be taken back.", "Subject to local jurisdiction."]).map((t, i) => (
                 <Text key={i} style={s.small}>
                   {i + 1}. {t}
                 </Text>
@@ -566,5 +565,50 @@ export function channelInvoiceData(company: CompanyProfile, d: any, t: { rows: a
       : undefined,
     signLeft: "Received in good condition — receiver's signature & stamp",
     footer: isInvoice ? undefined : "Delivery challan under Rule 55, CGST Rules — movement of goods other than by way of supply. Computer-generated document.",
+  };
+}
+
+/** Quotation in the invoice layout: titled QUOTATION, its own terms, a customer-acceptance line. */
+export function quotationPdfData(company: CompanyProfile, q: any): GstInvoiceData {
+  const dmy = (ymd: string) => ymd.split("-").reverse().join("-");
+  const kind: Record<string, string> = { CUSTOMER: "Customer", DEALER: "Dealer", DISTRIBUTOR: "Distributor", BUSINESS: "Business" };
+  return {
+    title: "QUOTATION",
+    copyLabel: q.status === "EXPIRED" ? "EXPIRED" : q.status === "DRAFT" ? "DRAFT" : undefined,
+    company,
+    buyer: {
+      label: `Quotation for (${kind[q.party.kind] || "Customer"})`,
+      name: q.party.name,
+      lines: [q.party.contactPerson ? `Attn: ${q.party.contactPerson}` : "", q.party.address || "", q.party.email || ""],
+      phone: q.party.phone || undefined,
+      gstin: q.party.gstin || undefined,
+      stateCode: q.party.stateCode,
+    },
+    meta: [
+      ["Quotation No.", q.code],
+      ["Date", dmy(q.date)],
+      ["Valid until", dmy(q.validUntil)],
+      ["Prepared by", q.byName || ""],
+      ...(q.subject ? ([["Subject", q.subject]] as Array<[string, string]>) : []),
+    ],
+    rows: (q.lines || []).map((l: any) => ({
+      description: l.description,
+      sub: [l.spec || "", l.discount > 0 ? `Discount: Rs. ${(l.discount / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : ""].filter(Boolean),
+      hsn: l.hsn || "",
+      qty: l.qty,
+      unit: l.unit,
+      rate: l.rate,
+      gstRate: l.gstRate,
+      nonGst: l.nonGst,
+      amount: l.taxable,
+      tax: l.tax,
+    })),
+    interState: !!q.interState,
+    extras: (q.extras || []).map((e: any) => [e.label, e.amount] as [string, number]),
+    remarks: q.notes ? q.notes.split("\n").filter(Boolean) : undefined,
+    terms: q.terms?.length ? q.terms : undefined,
+    quotation: true,
+    signLeft: "Customer's acceptance",
+    footer: `This is a quotation, not a tax invoice. Prices are valid until ${dmy(q.validUntil)}.`,
   };
 }

@@ -195,6 +195,7 @@ export const FY_SERIES = {
   SUPPLIER_OPENING: "JKSOB",
   WARRANTY_CLAIM: "JKWC",
   STAFF_NOTE: "JKSTN",
+  QUOTATION: "JKQ",
 } as const;
 
 export async function generateFyCode(

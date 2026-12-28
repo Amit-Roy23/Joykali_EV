@@ -83,6 +83,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { title: "Sales & Invoices", href: "/sales", icon: Receipt, permission: "sales.view.own" },
       { title: "Record a Sale", href: "/sales/new", icon: PlusCircle, permission: "sales.create" },
+      { title: "Quotations", href: "/sales/quotations", icon: FileText, permission: ["sales.create", "parts.sell"], audience: "staff" },
       { title: "Parts & Accessories Sale", href: "/parts-sales", icon: ShoppingBasket, permission: "parts.sell", audience: "staff" },
       { title: "Battery Service", href: "/battery-service", icon: BatteryCharging, permission: "parts.sell", audience: "staff" },
       { title: "Warranty", href: "/warranty", icon: ShieldCheck, permission: ["warranty.view", "warranty.manage"] },

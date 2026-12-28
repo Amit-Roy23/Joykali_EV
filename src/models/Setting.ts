@@ -64,6 +64,12 @@ export interface ISetting extends Document {
     maxAdvancePctOfGross: number;
     maxLoanMultipleOfGross: number;
     idleLogoutMinutes: number;
+    /** Company default for turning absence into loss of pay (see applyPayRule). */
+    payRule?: "STANDARD" | "NO_WORK_NO_PAY" | "PAID_OFFS";
+    /** PAID_OFFS: days off a month that are not cut. */
+    paidOffsPerMonth?: number;
+    /** NO_WORK_NO_PAY: weekly offs and holidays are still paid. */
+    payOffDays?: boolean;
   };
   accounts?: {
     /** Heads offered for company expenses (and budgets). */
@@ -152,6 +158,9 @@ const SettingSchema = new Schema<ISetting>(
       maxAdvancePctOfGross: { type: Number, default: 50 },
       maxLoanMultipleOfGross: { type: Number, default: 3 },
       idleLogoutMinutes: { type: Number, default: 30 },
+      payRule: { type: String, enum: ["STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"], default: "STANDARD" },
+      paidOffsPerMonth: { type: Number, default: 2, min: 0, max: 15 },
+      payOffDays: { type: Boolean, default: true },
     },
     accounts: {
       expenseCategories: {

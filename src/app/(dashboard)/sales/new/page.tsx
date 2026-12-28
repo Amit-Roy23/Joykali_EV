@@ -61,6 +61,23 @@ export default function NewSalePage() {
   const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // opened from a quotation (?quote=id): customer and quoted price are filled in
+  const [quote, setQuote] = useState<any>(null);
+  useEffect(() => {
+    const qid = new URLSearchParams(window.location.search).get("quote");
+    if (!qid) return;
+    fetch(`/api/quotations/${qid}`)
+      .then((r) => r.json())
+      .then((r) => {
+        if (!r.success) return;
+        const q = r.data;
+        setQuote(q);
+        setCustomer((c) => ({ ...c, name: q.party.name || "", phone: q.party.phone || "", email: q.party.email || "", address: q.party.address || "", gstin: q.party.gstin || "" }));
+        const ml = q.lines.find((l: any) => l.kind === "MODEL");
+        if (ml?.model) setModelFilter(String(ml.model));
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     Promise.all([fetch("/api/sales/available").then((r) => r.json()), fetch("/api/auth/me").then((r) => r.json())])
@@ -102,7 +119,13 @@ export default function NewSalePage() {
   const pick = (v: any) => {
     setVehicleId(v._id);
     const commercial = ["E_RICKSHAW", "LOADER", "3W"].includes(v.model?.category);
-    setPrice((p) => ({ ...p, exShowroom: (v.model?.sellingPrice || 0) / 100, discount: 0, registration: commercial ? 4500 : 1200, insurance: commercial ? 8000 : 3500 }));
+    const ql = quote?.lines.find((l: any) => l.kind === "MODEL" && String(l.model) === String(v.model?._id));
+    if (ql) {
+      // the quoted price, discount and charges
+      const ex = (label: RegExp) => (quote.extras || []).filter((e: any) => label.test(e.label)).reduce((t: number, e: any) => t + e.amount, 0) / 100;
+      const other = (quote.extras || []).filter((e: any) => !/registration|insurance/i.test(e.label)).reduce((t: number, e: any) => t + e.amount, 0) / 100;
+      setPrice((p) => ({ ...p, exShowroom: ql.rate / 100, discount: ql.discount / 100, registration: ex(/registration/i), insurance: ex(/insurance/i), accessories: other }));
+    } else setPrice((p) => ({ ...p, exShowroom: (v.model?.sellingPrice || 0) / 100, discount: 0, registration: commercial ? 4500 : 1200, insurance: commercial ? 8000 : 3500 }));
     setDealerId(v.currentLocationDealer?._id || "");
     if (v.warehouse?._id) {
       setItemsWh(v.warehouse._id);
@@ -151,6 +174,7 @@ export default function NewSalePage() {
         batteryWarehouseId: noBattery ? batteryWh || undefined : undefined,
         batteryNote: noBattery ? batteryNote || undefined : undefined,
         paymentMode,
+        quotationId: quote?._id || undefined,
         initialPayment: { amount: paid === "" ? (paymentMode === "FINANCE" ? financier.downPayment : total) : Number(paid), reference: reference || undefined },
       };
       if (paymentMode === "FINANCE") payload.financierDetails = financier;
@@ -175,6 +199,12 @@ export default function NewSalePage() {
         title="Record a sale"
         description="Delivering a vehicle generates the GST invoice, moves the stock and updates incentives instantly."
       />
+      {quote && (
+        <div id="sale-from-quote" className="mb-4 rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm">
+          From quotation <b className="font-mono">{quote.code}</b> — customer filled in; pick a {quote.lines.find((l: any) => l.kind === "MODEL")?.description || "vehicle"} and the quoted price is used. The quotation is marked converted when you save.
+          {quote.lines.some((l: any) => l.kind !== "MODEL") && <span className="block text-xs text-slate-600">Parts / other lines on the quote: add them under accessories below.</span>}
+        </div>
+      )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-4">

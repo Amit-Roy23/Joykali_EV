@@ -336,6 +336,12 @@ export default function PayrollRunDetailPage({
                       {entry.lopDays > 0 && (
                         <span className="text-red-500 ml-1 font-semibold">({entry.lopDays} LOP)</span>
                       )}
+                      {entry.hrAuto?.attendance?.rule === "NO_WORK_NO_PAY" && <p className="text-[10px] text-slate-400">no work, no pay</p>}
+                      {entry.hrAuto?.attendance?.rule === "PAID_OFFS" && (
+                        <p className="text-[10px] text-slate-400">
+                          {entry.hrAuto.attendance.paidOffsUsed}/{entry.hrAuto.attendance.paidOffsAllowed} free days off used
+                        </p>
+                      )}
                     </TableCell>
                     {sheetCols.map((c) => (
                       <TableCell key={c.key} className="text-right text-xs">
