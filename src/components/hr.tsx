@@ -37,6 +37,14 @@ export const DAY_STYLE: Record<string, string> = {
 };
 
 /** Calendar of one month: a tile per day, Monday-first, coloured by status. */
+/** One line on how absence is paid for this person (the summary comes from the attendance API). */
+export function payRuleText(s: any): string {
+  if (!s?.rule) return "";
+  if (s.rule === "NO_WORK_NO_PAY") return "No work, no pay — every day off is unpaid";
+  if (s.rule === "PAID_OFFS") return `${s.paidOffsAllowed} day(s) off a month without pay cut — ${s.paidOffsUsed} used`;
+  return "Paid leave from leave balance; other absence is unpaid";
+}
+
 export function MonthGrid({ days, onPick }: { days: any[]; onPick?: (d: any) => void }) {
   if (!days.length) return null;
   const firstDow = (new Date(`${days[0].date}T00:00:00Z`).getUTCDay() + 6) % 7;

@@ -215,6 +215,36 @@ not the demo password.
 - **Logo** — the gold Joykali EV Mobility seal is used in the app, login page, phone app icon and all
   PDFs (invoices, challans, payslips, ID cards, no-dues).
 
+## Pay rules for days off, quotations
+
+**Pay rules (no work no pay / fixed days off)** — HR → HR setup → “Pay rules for days off”, with a per-person
+override on the employee page → HR record → “Pay for days off”.
+- *Leave balance* (default): approved paid leave is paid; absence and unpaid leave are loss of pay (LOP).
+- *No work, no pay*: only days worked are paid; every leave or absence is LOP and paid leave cannot be applied.
+  Weekly offs / holidays stay paid unless “Still pay weekly offs and holidays” is unticked (daily-wage month).
+- *Fixed days off a month* (e.g. 2): the first N days of absence / unpaid leave are not cut, the rest are.
+  Pro-rated for a mid-month joiner, not carried forward; approved paid leave is still paid on top.
+- Late-mark cuts apply under every rule. The same card sets “late marks per half-day cut” and the date
+  attendance starts counting for pay. The rule flows into the attendance summary (`applyPayRule` in
+  `src/lib/attendance.ts`) and so into the payroll draft's LOP days. Payroll shows “no work, no pay” or
+  “x/y free days off used” under each person's paid days.
+
+**Quotations** — Sales → Quotations (anyone who can record a sale or sell parts; they see the same quotes as
+their sales: own / team / all). A quotation is a price offer — no stock or money moves.
+- To a customer, one of our dealers / distributors (details filled from the master, dealer price list) or any
+  business. Lines: vehicle model, part / accessory (HSN & GST from the master) or an “other” line. Rates are
+  before GST, discount per line; CGST+SGST or IGST by the buyer's state (from GSTIN). Registration,
+  insurance etc. go in “other charges” (no GST). Number series JKQ/yyyy-yy/0001, valid 15 days by default.
+- Draft → Mark sent → Customer accepted → Record the sale (one vehicle for a retail customer opens the sale
+  form filled with the customer and the quoted price; saving the sale marks the quote converted) or
+  “Mark converted” with the invoice / order number. Customer declined / Cancel need a reason.
+- A sent quote is changed with **Revise** (new copy JKQ/…-R1, the old one is cancelled as revised); an
+  expired or closed one with **Copy as new**. Past “valid until”, a draft / sent quote shows EXPIRED.
+- PDF in the invoice layout titled QUOTATION, with the quote's own terms; WhatsApp button sends a summary.
+
+**Login with employee ID** — already in place: staff sign in with the employee ID (`JKE-FSE-0001`,
+`jkefse0001` or `jke-fse-0001` all work) or the email, with the same password.
+
 ## Speed — keep the database next to the server
 
 Every screen asks the database several questions, and each question travels from the Vercel server to

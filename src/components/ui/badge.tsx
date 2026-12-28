@@ -90,6 +90,8 @@ export function StatusBadge({ status, className, label: labelOverride }: { statu
     RECEIVED: "success",
     AT_OUTLET: "info",
     WITH_DEALER: "volt",
+    SENT: "volt",
+    CONVERTED: "success",
   };
   const LABELS: Record<string, string> = {
     ALLOCATED_TO_DEALER: "AT DEALER",

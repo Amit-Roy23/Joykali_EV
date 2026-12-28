@@ -22,6 +22,9 @@ import { getTeamUserIds, hasPermission } from "@/lib/rbac";
 import { logAudit } from "@/lib/audit";
 import { periodFor } from "@/lib/period";
 import {
+  applyPayRule,
+  PayRule,
+  PayRuleConfig,
   datesBetween,
   DayResult,
   DEFAULT_SHIFT,
@@ -98,9 +101,53 @@ async function hrSettings() {
     maxAdvancePctOfGross: s?.hr?.maxAdvancePctOfGross ?? 50,
     maxLoanMultipleOfGross: s?.hr?.maxLoanMultipleOfGross ?? 3,
     idleLogoutMinutes: s?.hr?.idleLogoutMinutes ?? 30,
+    payRule: (s?.hr?.payRule || "STANDARD") as PayRule,
+    paidOffsPerMonth: s?.hr?.paidOffsPerMonth ?? 2,
+    payOffDays: s?.hr?.payOffDays !== false,
   };
 }
+
+/** The pay rule that applies to one employee: their own, or the company default. */
+export function payRuleFor(emp: { payRule?: string | null; paidOffsPerMonth?: number | null } | null | undefined, cfg: { payRule: PayRule; paidOffsPerMonth: number; payOffDays: boolean }): PayRuleConfig {
+  const own = emp?.payRule && emp.payRule !== "DEFAULT" ? (emp.payRule as PayRule) : null;
+  return { rule: own || cfg.payRule, paidOffsPerMonth: emp?.paidOffsPerMonth ?? cfg.paidOffsPerMonth, payOffDays: cfg.payOffDays };
+}
 export { hrSettings };
+
+/** HR setup: how attendance turns into pay. */
+export async function payRules() {
+  const c = await hrSettings();
+  return { payRule: c.payRule, paidOffsPerMonth: c.paidOffsPerMonth, payOffDays: c.payOffDays, trackingFrom: c.trackingFrom, latesPerHalfDay: c.latesPerHalfDay };
+}
+
+export async function savePayRules(user: JWTPayload, input: Record<string, any>) {
+  if (!(await hasPermission(user.role, "hr.manage"))) throw new HrError("Only HR can change this", 403);
+  const set: Record<string, any> = {};
+  if (input.payRule !== undefined) {
+    if (!["STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"].includes(input.payRule)) throw new HrError("Choose a pay rule");
+    set["hr.payRule"] = input.payRule;
+  }
+  if (input.paidOffsPerMonth !== undefined) {
+    const n = Number(input.paidOffsPerMonth);
+    if (!Number.isFinite(n) || n < 0 || n > 15 || (n * 2) % 1) throw new HrError("Days off a month: 0 to 15, in half days");
+    set["hr.paidOffsPerMonth"] = n;
+  }
+  if (input.payOffDays !== undefined) set["hr.payOffDays"] = input.payOffDays === true || input.payOffDays === "true";
+  if (input.latesPerHalfDay !== undefined) {
+    const n = Number(input.latesPerHalfDay);
+    if (!Number.isInteger(n) || n < 0 || n > 31) throw new HrError("Late marks per half-day cut: 0 (off) to 31");
+    set["hr.latesPerHalfDay"] = n;
+  }
+  if (input.trackingFrom !== undefined) {
+    const d = String(input.trackingFrom || "");
+    if (d && !YMD.test(d)) throw new HrError("Pick the date attendance starts counting for pay");
+    set["hr.trackingFrom"] = d;
+  }
+  if (!Object.keys(set).length) throw new HrError("Nothing to save");
+  await Setting.updateOne({}, { $set: set }, { upsert: true });
+  await logAudit({ user, action: "UPDATE", resource: "SETTINGS", resourceId: "hr.payRules", after: set });
+  return payRules();
+}
 
 /* ------------------------------------------------------------------ */
 /* Masters: departments, holidays, shifts                               */
@@ -210,7 +257,7 @@ export async function monthAttendanceMany(employeeIds: any[], period: string) {
   if (!ids.length) return [];
   const inMonth = { $gte: first, $lte: last };
   const [emps, cfg, defShift, holidays, roster, punches, leaves, days] = await Promise.all([
-    User.find({ _id: { $in: ids } }).select("name employeeCode role joiningDate shift department exitDate attendanceMode").lean(),
+    User.find({ _id: { $in: ids } }).select("name employeeCode role joiningDate shift department exitDate attendanceMode payRule paidOffsPerMonth").lean(),
     hrSettings(),
     Shift.findOne({ isDefault: true }).lean(),
     Holiday.find({ date: inMonth }).lean(),
@@ -280,7 +327,7 @@ export async function monthAttendanceMany(employeeIds: any[], period: string) {
         punches: dayPunches.map((x: any) => ({ at: x.at, type: x.type, source: x.source, hasPhoto: !!x.photo, lat: x.location?.lat, lng: x.location?.lng, place: x.place || null, distanceM: x.distanceM ?? null, note: x.note || "" })),
       } as DayRow;
     });
-    const summary = summarizeMonth(rows, cfg.latesPerHalfDay);
+    const summary = applyPayRule(summarizeMonth(rows, cfg.latesPerHalfDay), rows, payRuleFor(emp, cfg));
     const otApprovedMinutes = rows.reduce((s, r) => s + r.otApprovedMin, 0);
     const exempt = attendanceExempt(emp);
     // exempt people: no attendance is taken, so nothing counts as absent / late / loss of pay
@@ -539,6 +586,9 @@ export async function applyLeave(user: JWTPayload, input: { leaveCode: string; f
   const days = leaveDays(input.from, input.to, { weeklyOffs: await weeklyOffsFor(user.userId), holidays, half });
   if (days <= 0) throw new HrError("Those dates are all holidays or weekly offs — no leave needed");
   if (type.paid) {
+    // no-work-no-pay staff have no paid leave: every day off is unpaid
+    const me: any = await User.findById(user.userId).select("payRule paidOffsPerMonth").lean();
+    if (payRuleFor(me, await hrSettings()).rule === "NO_WORK_NO_PAY") throw new HrError("Your pay is “no work, no pay”, so there is no paid leave — apply as unpaid leave instead");
     const bal = (await leaveBalances(user.userId, Number(input.from.slice(0, 4)))).find((b) => b.code === type.code)!;
     if (days > (bal.available ?? 0)) throw new HrError(`Only ${bal.available} day(s) of ${type.name} left; apply the rest as unpaid leave`);
   }

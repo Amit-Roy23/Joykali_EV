@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useSession } from "@/components/layout/session";
 import { api, Notice } from "@/components/workflow";
-import { MonthGrid } from "@/components/hr";
+import { MonthGrid, payRuleText } from "@/components/hr";
 
 /** HR view of one employee: assignment (department, shift, attendance mode), documents, ID card, this month. */
 export function EmployeeHrPanel({ employee }: { employee: any }) {
@@ -30,6 +30,8 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
     gender: employee.profile?.gender || "",
     payrollExcluded: !!employee.payrollExcluded,
     payrollExcludedReason: employee.payrollExcludedReason || "",
+    payRule: employee.payRule || "DEFAULT",
+    paidOffsPerMonth: employee.paidOffsPerMonth == null ? "" : String(employee.paidOffsPerMonth),
   });
   const id = String(employee._id);
   const load = useCallback(() => {
@@ -46,7 +48,8 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
     setErr(null);
     setMsg(null);
     try {
-      await api(`/api/hr/profile/${id}`, { method: "PUT", json: { ...f, noticeDays: Number(f.noticeDays) } });
+      await api(`/api/hr/profile/${id}`, { method: "PUT", json: { ...f, noticeDays: Number(f.noticeDays), paidOffsPerMonth: f.paidOffsPerMonth === "" ? null : Number(f.paidOffsPerMonth) } });
+      load();
       setMsg("Saved");
     } catch (e: any) {
       setErr(e.message);
@@ -133,6 +136,19 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
               <Input id="hr-payroll-why" disabled={!isHr} value={f.payrollExcludedReason} onChange={(e) => setF({ ...f, payrollExcludedReason: e.target.value })} placeholder="Why? e.g. contract — paid by voucher" />
             )}
             <p className="text-xs text-slate-500">To leave someone out for one month only, use “Skip” on that month&apos;s payroll run instead.</p>
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Pay for days off</Label>
+            <select id="hr-pay-rule" className="field" disabled={!isHr} value={f.payRule} onChange={(e) => setF({ ...f, payRule: e.target.value })}>
+              <option value="DEFAULT">Company rule (HR setup)</option>
+              <option value="STANDARD">Leave balance — paid leave is paid, other absence is cut</option>
+              <option value="NO_WORK_NO_PAY">No work, no pay — every day off is cut</option>
+              <option value="PAID_OFFS">Fixed days off a month without pay cut</option>
+            </select>
+            {f.payRule === "PAID_OFFS" && (
+              <Input id="hr-paid-offs" disabled={!isHr} inputMode="decimal" value={f.paidOffsPerMonth} onChange={(e) => setF({ ...f, paidOffsPerMonth: e.target.value.replace(/[^\d.]/g, "") })} placeholder="Days off a month (empty = company number, e.g. 2)" />
+            )}
+            {month?.summary?.rule && !month.exempt && <p className="text-xs text-slate-500">Now: {payRuleText(month.summary)}</p>}
           </div>
           {isHr && (
             <Button size="sm" className="sm:col-span-2 sm:justify-self-start" onClick={save}>

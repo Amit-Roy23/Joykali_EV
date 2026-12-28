@@ -361,6 +361,15 @@ export async function updateProfile(user: JWTPayload, employeeId: string, input:
       set.payrollExcluded = ex;
       set.payrollExcludedReason = ex ? why : "";
     }
+    if (input.payRule !== undefined) {
+      if (!["DEFAULT", "STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"].includes(input.payRule)) throw new HrError("Choose how days off are paid");
+      set.payRule = input.payRule;
+    }
+    if (input.paidOffsPerMonth !== undefined) {
+      const n = input.paidOffsPerMonth === null || input.paidOffsPerMonth === "" ? null : Number(input.paidOffsPerMonth);
+      if (n != null && (!Number.isFinite(n) || n < 0 || n > 15 || (n * 2) % 1)) throw new HrError("Days off a month: 0 to 15, in half days");
+      set.paidOffsPerMonth = n;
+    }
     if (input.noticeDays != null) set.noticeDays = Math.min(180, Math.max(0, Number(input.noticeDays)));
     if (input.uan !== undefined) {
       const uan = String(input.uan || "").replace(/\s/g, "");

@@ -516,6 +516,87 @@ const LEAVE_FIELDS: EditField[] = [
   { key: "isActive", label: "In use", type: "checkbox" },
 ];
 
+/** Company rule for paying days off; each employee can be given their own on their HR record. */
+function PayRulesCard() {
+  const [f, setF] = useState<any>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<any>("/api/hr/pay-rules")
+      .then((r) => setF({ ...r, paidOffsPerMonth: String(r.paidOffsPerMonth), latesPerHalfDay: String(r.latesPerHalfDay) }))
+      .catch((e) => setErr(e.message));
+  }, []);
+  const save = async () => {
+    setErr(null);
+    setMsg(null);
+    setBusy(true);
+    try {
+      await api("/api/hr/pay-rules", { method: "PUT", json: { ...f, paidOffsPerMonth: Number(f.paidOffsPerMonth || 0), latesPerHalfDay: Number(f.latesPerHalfDay || 0) } });
+      setMsg("Pay rules saved — this month's attendance and the next payroll draft use them");
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="p-4 lg:col-span-2" id="pay-rules">
+      <p className="font-display font-semibold">Pay rules for days off</p>
+      <p className="mb-3 text-xs text-slate-500">
+        The company rule. To give someone a different rule (e.g. contract staff on no work no pay), open their employee page → HR record → “Pay for days off”.
+      </p>
+      {!f ? (
+        err ? <Notice>{err}</Notice> : <Skeleton className="h-24" />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Rule</Label>
+            <select id="pr-rule" className="field" value={f.payRule} onChange={(e) => setF({ ...f, payRule: e.target.value })}>
+              <option value="STANDARD">Leave balance — approved paid leave is paid, any other absence is loss of pay</option>
+              <option value="NO_WORK_NO_PAY">No work, no pay — only days worked are paid; every leave or absence is cut</option>
+              <option value="PAID_OFFS">Fixed days off a month — the first few days off are not cut, the rest are</option>
+            </select>
+          </div>
+          {f.payRule === "PAID_OFFS" && (
+            <div className="space-y-1.5">
+              <Label>Days off a month without pay cut</Label>
+              <Input id="pr-offs" inputMode="decimal" value={f.paidOffsPerMonth} onChange={(e) => setF({ ...f, paidOffsPerMonth: e.target.value.replace(/[^\d.]/g, "") })} />
+              <p className="text-xs text-slate-500">Covers absence and unpaid leave. Not carried forward; less for someone who joins mid-month. Approved paid leave is still paid on top.</p>
+            </div>
+          )}
+          {f.payRule === "NO_WORK_NO_PAY" && (
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input id="pr-offdays" type="checkbox" className="mt-0.5" checked={f.payOffDays} onChange={(e) => setF({ ...f, payOffDays: e.target.checked })} />
+              <span>
+                Still pay weekly offs and holidays
+                <span className="block text-xs text-slate-500">Untick to pay only the days actually worked (a daily-wage month).</span>
+              </span>
+            </label>
+          )}
+          <div className="space-y-1.5">
+            <Label>Late marks for a half-day cut</Label>
+            <Input id="pr-lates" inputMode="numeric" value={f.latesPerHalfDay} onChange={(e) => setF({ ...f, latesPerHalfDay: e.target.value.replace(/\D/g, "") })} />
+            <p className="text-xs text-slate-500">Every Nth late mark in a month costs half a day. 0 = off.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Attendance counts for pay from</Label>
+            <Input id="pr-from" type="date" value={f.trackingFrom} onChange={(e) => setF({ ...f, trackingFrom: e.target.value })} />
+            <p className="text-xs text-slate-500">Empty = attendance not used for pay; HR enters loss-of-pay days on the payroll by hand.</p>
+          </div>
+          <div className="sm:col-span-2">
+            <Button id="pr-save" size="sm" disabled={busy} onClick={save}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save pay rules
+            </Button>
+          </div>
+          {msg && <Notice tone="success" className="sm:col-span-2">{msg}</Notice>}
+          {err && <Notice className="sm:col-span-2">{err}</Notice>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function Setup() {
   const [deps, setDeps] = useState<any[]>([]);
   const [hols, setHols] = useState<any[]>([]);
@@ -556,6 +637,7 @@ function Setup() {
       {msg && <Notice tone="success">{msg}</Notice>}
       {err && <Notice>{err}</Notice>}
       <div className="grid gap-4 lg:grid-cols-2">
+        <PayRulesCard />
         <Card className="p-4">
           <p className="mb-2 font-display font-semibold">Departments</p>
           <ul className="mb-3 divide-y divide-slate-100 text-sm">

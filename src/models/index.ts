@@ -55,3 +55,4 @@ export * from "./NoDues";
 export * from "./SystemState";
 export * from "./SupplierEntry";
 export * from "./Warranty";
+export * from "./Quotation";

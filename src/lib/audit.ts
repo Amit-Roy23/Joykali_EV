@@ -57,7 +57,8 @@ export interface LogAuditParams {
     | "WARRANTY"
     | "CREDIT_NOTE"
     | "DEBIT_NOTE"
-    | "SUPPLIER_PAYMENT";
+    | "SUPPLIER_PAYMENT"
+    | "QUOTATION";
   resourceId?: string;
   before?: any;
   after?: any;
