@@ -33,6 +33,7 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
     payRule: employee.payRule || "DEFAULT",
     paidOffsPerMonth: employee.paidOffsPerMonth == null ? "" : String(employee.paidOffsPerMonth),
   });
+  const [companyRule, setCompanyRule] = useState<any>(null);
   const id = String(employee._id);
   const load = useCallback(() => {
     api<any>(`/api/hr/attendance?employeeId=${id}`).then(setMonth).catch(() => setMonth(null));
@@ -42,6 +43,7 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
     if (isHr) {
       api<any[]>("/api/hr/departments").then(setDeps).catch(() => {});
       api<any[]>("/api/hr/shifts").then(setShifts).catch(() => {});
+      api<any>("/api/hr/pay-rules").then(setCompanyRule).catch(() => setCompanyRule(null));
     }
   }, [load, isHr]);
   const save = async () => {
@@ -145,8 +147,8 @@ export function EmployeeHrPanel({ employee }: { employee: any }) {
               <option value="NO_WORK_NO_PAY">No work, no pay — every day off is cut</option>
               <option value="PAID_OFFS">Fixed days off a month without pay cut</option>
             </select>
-            {f.payRule === "PAID_OFFS" && (
-              <Input id="hr-paid-offs" disabled={!isHr} inputMode="decimal" value={f.paidOffsPerMonth} onChange={(e) => setF({ ...f, paidOffsPerMonth: e.target.value.replace(/[^\d.]/g, "") })} placeholder="Days off a month (empty = company number, e.g. 2)" />
+            {(f.payRule === "PAID_OFFS" || (f.payRule === "DEFAULT" && companyRule?.payRule === "PAID_OFFS")) && (
+              <Input id="hr-paid-offs" disabled={!isHr} inputMode="decimal" value={f.paidOffsPerMonth} onChange={(e) => setF({ ...f, paidOffsPerMonth: e.target.value.replace(/[^\d.]/g, "") })} placeholder={`Days off a month — empty = company number${companyRule ? ` (${companyRule.paidOffsPerMonth})` : ""}`} />
             )}
             {month?.summary?.rule && !month.exempt && <p className="text-xs text-slate-500">Now: {payRuleText(month.summary)}</p>}
           </div>

@@ -31,11 +31,20 @@ export default function QuotationsPage() {
   const [list, setList] = useState<any[] | null>(null);
   const [all, setAll] = useState<any[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  // ?party=<dealer id>&partyName= — the quotations of one dealer / distributor (from their page)
+  const [party, setParty] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("party")) {
+      setParty({ id: sp.get("party")!, name: sp.get("partyName") || "this dealer" });
+      setStatus("ALL");
+    }
+  }, []);
   const load = useCallback(() => {
-    api<any[]>(`/api/quotations?status=${status}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`)
+    api<any[]>(`/api/quotations?status=${status}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}${party ? `&party=${party.id}` : ""}`)
       .then(setList)
       .catch((e) => setErr(e.message));
-  }, [status, q]);
+  }, [status, q, party]);
   useEffect(() => {
     const t = setTimeout(load, 200);
     return () => clearTimeout(t);
@@ -67,6 +76,14 @@ export default function QuotationsPage() {
         <StatCard label="Quoted this month" value={thisMonth.length} sub={rupeesShort(thisMonth.reduce((t, x) => t + x.total, 0))} icon={FileText} tone="slate" />
         <StatCard label="Won this month" value={won.length} sub={thisMonth.length ? `${Math.round((won.length / thisMonth.length) * 100)}% of quotes` : "—"} icon={Trophy} tone="amber" />
       </div>
+      {party && (
+        <div className="flex items-center gap-2 text-sm" id="q-party-filter">
+          <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-800">For {party.name}</span>
+          <button type="button" className="text-xs font-semibold text-slate-500 underline" onClick={() => { setParty(null); window.history.replaceState(null, "", "/sales/quotations"); }}>
+            Show all
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {FILTERS.map(([k, label]) => (
@@ -116,7 +133,10 @@ export default function QuotationsPage() {
                     </TableCell>
                     <TableCell className="text-sm">
                       {x.party.name}
-                      <p className="text-[11px] text-slate-500">{x.party.phone || x.party.kind.toLowerCase()}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {(x.party.kind === "DEALER" || x.party.kind === "DISTRIBUTOR") && !x.party.ref ? <span className="font-semibold text-amber-700">new {x.party.kind.toLowerCase()} · </span> : null}
+                        {x.party.phone || x.party.kind.toLowerCase()}
+                      </p>
                     </TableCell>
                     <TableCell className="max-w-[14rem] truncate text-xs text-slate-600">{(x.lines || []).map((l: any) => l.description).join(", ")}</TableCell>
                     <TableCell className="text-xs">{dmy(x.validUntil)}</TableCell>

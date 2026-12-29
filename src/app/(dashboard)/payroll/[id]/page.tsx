@@ -25,6 +25,7 @@ import { Modal } from "@/components/ui/modal";
 import { PayslipChooser, type SkipItem } from "@/components/payslipChooser";
 import { Input, Label } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
+import { lopFromDaysOff } from "@/lib/attendance";
 
 export default function PayrollRunDetailPage({
   params,
@@ -40,6 +41,7 @@ export default function PayrollRunDetailPage({
   const [selectedEntry, setSelectedEntry] = useState<any>(null);
   const [adjWorkingDays, setAdjWorkingDays] = useState(30);
   const [adjLopDays, setAdjLopDays] = useState(0);
+  const [adjDaysOff, setAdjDaysOff] = useState("");
   const [adjAmount, setAdjAmount] = useState(0);
   const [adjReason, setAdjReason] = useState("");
   const [adjTds, setAdjTds] = useState(0);
@@ -104,6 +106,7 @@ export default function PayrollRunDetailPage({
     setSelectedEntry(entry);
     setAdjWorkingDays(entry.workingDays);
     setAdjLopDays(entry.lopDays);
+    setAdjDaysOff(entry.daysOff != null ? String(entry.daysOff) : "");
     setAdjAmount(0);
     setAdjReason("");
     setAdjTds((entry.deductions?.tds || 0) / 100);
@@ -122,7 +125,7 @@ export default function PayrollRunDetailPage({
         body: JSON.stringify({
           entryId: selectedEntry._id,
           workingDays: adjWorkingDays,
-          lopDays: adjLopDays,
+          ...(selectedEntry.hrAuto?.payRule ? (adjDaysOff !== "" ? { daysOff: Number(adjDaysOff) } : {}) : { lopDays: adjLopDays }),
           adjustment: adjAmount !== 0 ? { amount: adjAmount, reason: adjReason } : undefined,
           tds: adjTds,
           advanceRecovery: adjAdvance,
@@ -363,6 +366,15 @@ export default function PayrollRunDetailPage({
                         <span className="text-red-500 ml-1 font-semibold">({entry.lopDays} LOP)</span>
                       )}
                       {entry.hrAuto?.attendance?.rule === "NO_WORK_NO_PAY" && <p className="text-[10px] text-slate-400">no work, no pay</p>}
+                      {entry.hrAuto?.payRule && (
+                        <p className={`text-[10px] ${entry.hrAuto.payRule.entered ? "text-slate-400" : "font-semibold text-amber-600"}`} data-rule-note>
+                          {!entry.hrAuto.payRule.entered
+                            ? "days off not entered — Adjust"
+                            : entry.hrAuto.payRule.rule === "PAID_OFFS"
+                              ? `${entry.daysOff} off · ${entry.hrAuto.payRule.used}/${entry.hrAuto.payRule.allowed} free`
+                              : `${entry.daysOff} off · no work, no pay`}
+                        </p>
+                      )}
                       {entry.hrAuto?.attendance?.rule === "PAID_OFFS" && (
                         <p className="text-[10px] text-slate-400">
                           {entry.hrAuto.attendance.paidOffsUsed}/{entry.hrAuto.attendance.paidOffsAllowed} free days off used
@@ -504,18 +516,26 @@ export default function PayrollRunDetailPage({
                 className="mt-1"
               />
             </div>
-            <div>
-              <Label>Loss of Pay (LOP Days)</Label>
-              <Input
-                type="number"
-                min={0}
-                max={31}
-                value={adjLopDays}
-                onChange={(e) => setAdjLopDays(Number(e.target.value))}
-                className="mt-1"
-              />
-            </div>
+            {selectedEntry?.hrAuto?.payRule ? (
+              <div>
+                <Label htmlFor="adj-days-off">Days off taken this month</Label>
+                <Input id="adj-days-off" inputMode="decimal" value={adjDaysOff} onChange={(e) => setAdjDaysOff(e.target.value.replace(/[^\d.]/g, ""))} placeholder="e.g. 3" className="mt-1" />
+              </div>
+            ) : (
+              <div>
+                <Label>Loss of Pay (LOP Days)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={31}
+                  value={adjLopDays}
+                  onChange={(e) => setAdjLopDays(Number(e.target.value))}
+                  className="mt-1"
+                />
+              </div>
+            )}
           </div>
+          {selectedEntry?.hrAuto?.payRule && <RuleHint rule={selectedEntry.hrAuto.payRule} daysOff={adjDaysOff} />}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -580,3 +600,19 @@ export default function PayrollRunDetailPage({
   );
 }
 
+
+/** Live "this many days off → this much LOP" under the pay rule, while HR types the days off. */
+function RuleHint({ rule, daysOff }: { rule: any; daysOff: string }) {
+  const d = daysOff === "" ? null : Number(daysOff);
+  const res = d == null || !Number.isFinite(d) ? null : lopFromDaysOff({ rule: rule.rule, paidOffsPerMonth: rule.paidOffsPerMonth, payOffDays: rule.payOffDays, offsReplaceWeekly: rule.offsReplaceWeekly }, { ...rule, daysOff: d });
+  const what =
+    rule.rule === "PAID_OFFS"
+      ? `${rule.allowed} day(s) off this month are free${rule.offsReplaceWeekly ? " (they replace the weekly off — count Sundays not worked too)" : " (on top of the weekly off — do not count weekly offs)"}; the rest are cut.`
+      : `No work, no pay: every day off is cut${rule.payOffDays ? "; weekly offs and holidays are still paid — do not count them" : ", and the month's " + rule.offDays + " weekly off / holiday days are unpaid too"}.`;
+  return (
+    <div id="adj-rule-hint" className="rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-xs text-slate-700">
+      <p>Attendance is not tracked, so enter the days this person did not work. {what}</p>
+      {res && <p className="mt-1 font-semibold" id="adj-rule-lop">Loss of pay: {res.lop} day(s)</p>}
+    </div>
+  );
+}

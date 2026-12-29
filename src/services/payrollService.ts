@@ -3,6 +3,7 @@ import { planFor } from "./payoutPlanService";
 import { taForMonth } from "./payoutPlanEngine";
 import { PayrollEntry, IPayrollEntry } from "@/models/PayrollEntry";
 import { User } from "@/models/User";
+import { lopFromDaysOff, type PayRuleConfig } from "@/lib/attendance";
 import { SalaryStructure } from "@/models/SalaryStructure";
 import { IncentiveLedger } from "@/models/IncentiveLedger";
 import { Setting } from "@/models/Setting";
@@ -56,6 +57,11 @@ function withNotes(compute: (adjustments: any[]) => ReturnType<typeof runPayslip
 /** hrAuto.notes: what each note wants (due) and what this payslip settles (amount). */
 const noteRecord = (notes: any[], lines: any[]) =>
   notes.map((n) => ({ id: n.id, code: n.code, kind: n.kind, reason: n.reason, due: n.due, amount: Math.abs(lines.find((l) => String(l.note) === String(n.id))?.amount || 0) }));
+
+/** The rule config stored on a payroll entry (hrAuto.payRule) as the attendance lib wants it. */
+function ruleConfigOf(r: any): PayRuleConfig {
+  return { rule: r.rule, paidOffsPerMonth: r.paidOffsPerMonth, payOffDays: r.payOffDays, offsReplaceWeekly: r.offsReplaceWeekly };
+}
 
 /** Bad input from the payroll screens (answered with 400). */
 export class PayrollInputError extends Error {
@@ -242,7 +248,10 @@ export async function generateDraftPayrollRun(
       const earningsFull = monthLines(salaryStruct, setup);
       const hr = await hrPayrollInputs(emp, period, legacyFields(earningsFull), emp.role, { att: attOf.get(String(emp._id)), cfg: hrCfg, claims: mineOf(allClaims, emp._id), loans: mineOf(allLoans, emp._id) });
       const manualLop = existingEntry?.hrAuto?.lopFromAttendance ? 0 : existingEntry?.lopDays || 0;
-      const lopDays = hr.lopDays != null ? hr.lopDays : manualLop;
+      // no attendance but a pay rule: HR's days off (kept across regenerations) go through the rule
+      const daysOff: number | null = hr.manualRule ? (existingEntry?.daysOff ?? null) : null;
+      const ruleCalc = hr.manualRule ? lopFromDaysOff(ruleConfigOf(hr.manualRule), { ...hr.manualRule, daysOff: daysOff ?? 0 }) : null;
+      const lopDays = hr.lopDays != null ? hr.lopDays : ruleCalc ? ruleCalc.lop : manualLop;
       const manualAdjustments = (existingEntry?.adjustments || []).filter((a: any) => !a.auto);
       const systemUser = new mongoose.Types.ObjectId(user.userId);
       const autoAdjustments = [
@@ -281,6 +290,7 @@ export async function generateDraftPayrollRun(
           salaryStructureSnapshot: snapshot,
           workingDays: calc.workingDays,
           lopDays: calc.lopDays,
+          daysOff,
           paidDays: calc.paidDays,
           earnings: calc.earnings,
           deductions: calc.deductions,
@@ -293,6 +303,7 @@ export async function generateDraftPayrollRun(
           hrAuto: {
             lopFromAttendance: hr.lopDays != null,
             attendance: hr.attendance,
+            payRule: hr.manualRule ? { ...hr.manualRule, ...ruleCalc, entered: daysOff != null } : null,
             otMinutes: hr.otMinutes,
             otPay: hr.otPay,
             claims: hr.claims,
@@ -336,6 +347,8 @@ export async function adjustPayrollEntry(
   data: {
     workingDays?: number;
     lopDays?: number;
+    /** Days off taken, for someone on a pay rule whose attendance is not tracked: LOP follows from the rule. */
+    daysOff?: number;
     adjustment?: { amount: number; reason: string }; // amount in rupees
     tds?: number; // rupees
     advanceRecovery?: number; // rupees
@@ -356,7 +369,18 @@ export async function adjustPayrollEntry(
     if (data.lopDays !== undefined && data.lopDays < 0) {
       throw new Error("LOP days cannot be negative");
     }
-    const lopDays = data.lopDays ?? entry.lopDays;
+    let lopDays = data.lopDays ?? entry.lopDays;
+    const rule: any = (entry.hrAuto as any)?.payRule;
+    if (data.daysOff !== undefined) {
+      if (!rule) throw new PayrollInputError("This employee's loss-of-pay days come from attendance or are entered directly");
+      const d = Number(data.daysOff);
+      if (!Number.isFinite(d) || d < 0 || d > rule.monthDays || (d * 2) % 1) throw new PayrollInputError(`Days off: 0 to ${rule.monthDays}, in half days`);
+      const r = lopFromDaysOff(ruleConfigOf(rule), { ...rule, daysOff: d });
+      lopDays = r.lop;
+      entry.daysOff = d;
+      entry.hrAuto = { ...(entry.hrAuto as any), payRule: { ...rule, ...r, entered: true } };
+      entry.markModified("hrAuto");
+    }
 
     const adjustments = [...(entry.adjustments || [])];
     // TA follows the paid days: re-work it when working / LOP days change.

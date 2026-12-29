@@ -285,3 +285,15 @@ are kept in memory for a few seconds), but the distance still decides how fast i
 - Left-out people get no payslip, no salary, no advance instalment; claims and staff notes wait for the next payroll. A locked run cannot be changed.
 - Permanently off payroll: employee page → HR record → "Not on payroll".
 - API: `GET /api/payroll/candidates?year=&month=`, `POST /api/payroll/runs` with `skip: [{employeeId, reason}]`, `PUT /api/payroll/runs/:id/skip` with the whole list.
+
+## Pay rules: fixed days off and days off without attendance
+
+- **Fixed days off a month** (HR → HR setup → Pay rules; also linked from Settings and Payroll): "These are their only days off (no weekly off)" is ticked by default — every day is a working day and a Sunday not worked uses one of the N days. Untick it to keep the weekly off and give the N days on top. Holidays stay paid. Leave applied by such staff counts Sundays too.
+- **Attendance not used for pay** ("Attendance counts for pay from" empty): payroll still applies the rule. Each person on no-work-no-pay or fixed days off shows "days off not entered — Adjust" on the run; HR enters "Days off taken this month" in Adjust and the loss of pay follows (`lopFromDaysOff` in `src/lib/attendance.ts`). The days off are kept when the run is regenerated (`PayrollEntry.daysOff`, `hrAuto.payRule`).
+- STANDARD staff keep the plain "LOP days" box.
+
+## Days off per person; quotations for new dealers
+
+- **Days off per person**: HR → HR setup → Pay rules → "Different days off for some staff": pick an employee and a number (0–15, half days) — e.g. 3 or 4 for a good performer. It is stored on the employee (`paidOffsPerMonth`) and puts them on fixed days off even if the company rule is different; "Company rule" clears it. The same box shows on the employee page → HR record whenever the person is on fixed days off.
+- **Quotation for a new dealer / distributor**: To = Dealer → "New dealer — not in the system yet": typed name, phone (required), address, GSTIN, state; no dealer record is made (`party.ref` null, shown as "new").
+- **Move to dealer** (quotation page, any status except converted / cancelled): puts the quote on a dealer / distributor record — name, GSTIN, state from the master, GST split worked out again, rates kept (a draft may take the dealer price list). Earlier parties are kept in `movedFrom` and the history (MOVED). Works for customer and business quotes too. A dealer's page has a "Quotations" button (`/sales/quotations?party=<id>`).

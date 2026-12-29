@@ -522,18 +522,25 @@ function PayRulesCard() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  const [saved, setSaved] = useState<any>(null);
+  const loadRules = useCallback(() => {
     api<any>("/api/hr/pay-rules")
-      .then((r) => setF({ ...r, paidOffsPerMonth: String(r.paidOffsPerMonth), latesPerHalfDay: String(r.latesPerHalfDay) }))
+      .then((r) => {
+        setSaved(r);
+        setF({ ...r, paidOffsPerMonth: String(r.paidOffsPerMonth), latesPerHalfDay: String(r.latesPerHalfDay) });
+      })
       .catch((e) => setErr(e.message));
   }, []);
+  useEffect(loadRules, [loadRules]);
   const save = async () => {
     setErr(null);
     setMsg(null);
     setBusy(true);
     try {
-      await api("/api/hr/pay-rules", { method: "PUT", json: { ...f, paidOffsPerMonth: Number(f.paidOffsPerMonth || 0), latesPerHalfDay: Number(f.latesPerHalfDay || 0) } });
+      const { staff: _s, ownRule: _o, people: _p, ...body } = f;
+      await api("/api/hr/pay-rules", { method: "PUT", json: { ...body, paidOffsPerMonth: Number(f.paidOffsPerMonth || 0), latesPerHalfDay: Number(f.latesPerHalfDay || 0) } });
       setMsg("Pay rules saved — this month's attendance and the next payroll draft use them");
+      loadRules();
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -565,6 +572,17 @@ function PayRulesCard() {
               <p className="text-xs text-slate-500">Covers absence and unpaid leave. Not carried forward; less for someone who joins mid-month. Approved paid leave is still paid on top.</p>
             </div>
           )}
+          {f.payRule === "PAID_OFFS" && (
+            <label className="flex items-start gap-2 text-sm">
+              <input id="pr-replace" type="checkbox" className="mt-0.5" checked={f.paidOffsReplaceWeekly} onChange={(e) => setF({ ...f, paidOffsReplaceWeekly: e.target.checked })} />
+              <span>
+                These are their only days off (no weekly off)
+                <span className="block text-xs text-slate-500">
+                  Ticked: every day is a working day and a Sunday not worked uses one of the {f.paidOffsPerMonth || 0}. Unticked: the weekly off stays and the {f.paidOffsPerMonth || 0} come on top. Holidays stay paid either way.
+                </span>
+              </span>
+            </label>
+          )}
           {f.payRule === "NO_WORK_NO_PAY" && (
             <label className="flex items-start gap-2 text-sm sm:col-span-2">
               <input id="pr-offdays" type="checkbox" className="mt-0.5" checked={f.payOffDays} onChange={(e) => setF({ ...f, payOffDays: e.target.checked })} />
@@ -584,6 +602,32 @@ function PayRulesCard() {
             <Input id="pr-from" type="date" value={f.trackingFrom} onChange={(e) => setF({ ...f, trackingFrom: e.target.value })} />
             <p className="text-xs text-slate-500">Empty = attendance not used for pay; HR enters loss-of-pay days on the payroll by hand.</p>
           </div>
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600" id="pr-how">
+            {f.payRule === "STANDARD" && !Object.keys(f.ownRule || {}).some((k) => k !== "STANDARD") ? (
+              <>Example: absence beyond approved paid leave is cut from pay.</>
+            ) : (
+              <>
+                <b>Example</b> ({f.payRule === "PAID_OFFS" ? `${f.paidOffsPerMonth || 0} days off` : "no work, no pay"}, 30-day month):{" "}
+                {f.payRule === "PAID_OFFS"
+                  ? `takes 3 days off → ${Math.max(0, 3 - Number(f.paidOffsPerMonth || 0))} day(s) cut; takes ${f.paidOffsPerMonth || 0} or fewer → full pay.`
+                  : `takes 3 days off → 3 days cut${f.payOffDays ? "" : ", plus the month's weekly offs and holidays"}.`}
+                <br />
+                {f.trackingFrom ? (
+                  <>Attendance counts for pay from {f.trackingFrom}: payroll takes the days off from the punches and leaves on its own.</>
+                ) : (
+                  <span className="font-semibold text-amber-700">
+                    Attendance is not used for pay (“Attendance counts for pay from” is empty), so on each payroll HR enters every person&apos;s “days off taken” (Payroll → open the month → Adjust) and the rule works out the cut.
+                  </span>
+                )}
+              </>
+            )}
+            {Object.keys(f.ownRule || {}).length > 0 && (
+              <p className="mt-1">
+                Own rule set on the employee page:{" "}
+                {Object.entries(f.ownRule).map(([k, n]: any) => `${n} on ${k === "NO_WORK_NO_PAY" ? "no work no pay" : k === "PAID_OFFS" ? "fixed days off" : "leave balance"}`).join(", ")}; everyone else ({f.staff - Object.values(f.ownRule).reduce((a: number, b: any) => a + b, 0)}) follows this rule.
+              </p>
+            )}
+          </div>
           <div className="sm:col-span-2">
             <Button id="pr-save" size="sm" disabled={busy} onClick={save}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save pay rules
@@ -591,9 +635,105 @@ function PayRulesCard() {
           </div>
           {msg && <Notice tone="success" className="sm:col-span-2">{msg}</Notice>}
           {err && <Notice className="sm:col-span-2">{err}</Notice>}
+          {saved && <OwnDaysOff saved={saved} reload={loadRules} />}
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * Some staff get more (or fewer) days off than the company number — e.g. 3 or 4 for the best
+ * performers. Each person's number is kept on their HR record; anyone listed here is on
+ * "fixed days off" whatever the company rule is.
+ */
+function OwnDaysOff({ saved, reload }: { saved: any; reload: () => void }) {
+  const people: any[] = saved.people || [];
+  const listed = people.filter((p) => p.paidOffsPerMonth != null);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [pick, setPick] = useState("");
+  const [days, setDays] = useState("");
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const companyDays = saved.payRule === "PAID_OFFS" ? saved.paidOffsPerMonth : null;
+  const put = async (p: any, n: number | null) => {
+    setErr(null);
+    setBusyId(String(p._id));
+    try {
+      // a number of their own puts them on fixed days off; clearing it returns them to the company rule
+      await api(`/api/hr/profile/${p._id}`, { method: "PUT", json: n == null ? { paidOffsPerMonth: null, payRule: "DEFAULT" } : { paidOffsPerMonth: n, payRule: saved.payRule === "PAID_OFFS" && p.payRule === "DEFAULT" ? "DEFAULT" : "PAID_OFFS" } });
+      setEdit((e) => ({ ...e, [p._id]: undefined as any }));
+      setPick("");
+      setDays("");
+      reload();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const valid = (v: string) => v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 15 && (Number(v) * 2) % 1 === 0;
+  const others = people.filter((p) => p.paidOffsPerMonth == null && (!q || `${p.name} ${p.employeeCode}`.toLowerCase().includes(q.toLowerCase())));
+  return (
+    <div className="sm:col-span-2 border-t border-slate-100 pt-3" id="own-days-off">
+      <p className="text-sm font-semibold">Different days off for some staff</p>
+      <p className="mb-2 text-xs text-slate-500">
+        Give a good performer more days off (e.g. 3 or 4), or someone fewer.{" "}
+        {companyDays != null ? `Everyone else gets the company ${companyDays}.` : "They are put on “fixed days off” even though the company rule is different."} Takes effect on this month&apos;s attendance and the next payroll draft.
+      </p>
+      {listed.length > 0 && (
+        <ul className="mb-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {listed.map((p) => {
+            const v = edit[p._id] ?? String(p.paidOffsPerMonth);
+            return (
+              <li key={p._id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm" data-own={p.employeeCode}>
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium">{p.name}</span> <span className="font-mono text-[11px] text-slate-400">{p.employeeCode}</span>
+                  {p.designation && <span className="block text-[11px] text-slate-500">{p.designation}</span>}
+                  {p.payRule !== "PAID_OFFS" && saved.payRule !== "PAID_OFFS" && (
+                    <span className="block text-[11px] font-semibold text-amber-700">Not used now — they follow the company rule, which is not fixed days off. Save again to put them on fixed days off.</span>
+                  )}
+                </span>
+                <Input aria-label={`Days off for ${p.name}`} className="h-8 w-20" inputMode="decimal" value={v} onChange={(e) => setEdit({ ...edit, [p._id]: e.target.value.replace(/[^\d.]/g, "") })} />
+                <span className="text-xs text-slate-500">days / month</span>
+                {(v !== String(p.paidOffsPerMonth) || (p.payRule !== "PAID_OFFS" && saved.payRule !== "PAID_OFFS")) && (
+                  <Button size="sm" disabled={!valid(v) || busyId === String(p._id)} onClick={() => put(p, Number(v))}>
+                    Save
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" disabled={busyId === String(p._id)} onClick={() => put(p, null)}>
+                  Company rule
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[14rem] flex-1 space-y-1">
+          <Label htmlFor="own-pick">Employee</Label>
+          {people.length > 15 && <Input aria-label="Find employee" className="h-8 text-xs" placeholder="Find…" value={q} onChange={(e) => setQ(e.target.value)} />}
+          <select id="own-pick" className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose…</option>
+            {others.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name} ({p.employeeCode})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="w-28 space-y-1">
+          <Label htmlFor="own-days">Days off</Label>
+          <Input id="own-days" inputMode="decimal" value={days} onChange={(e) => setDays(e.target.value.replace(/[^\d.]/g, ""))} placeholder="e.g. 4" />
+        </div>
+        <Button id="own-add" size="sm" disabled={!pick || !valid(days) || !!busyId} onClick={() => put(people.find((p) => String(p._id) === pick), Number(days))}>
+          Add
+        </Button>
+      </div>
+      {days !== "" && !valid(days) && <p className="mt-1 text-xs text-amber-700">0 to 15, in half days (e.g. 2.5).</p>}
+      {err && <Notice className="mt-2">{err}</Notice>}
+    </div>
   );
 }
 

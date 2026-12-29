@@ -41,6 +41,8 @@ export interface IPayrollEntry extends Document {
   salaryStructureSnapshot: any;
   workingDays: number;
   lopDays: number; // Loss of pay days
+  /** Attendance not tracked + a pay rule: days off HR entered (null = not entered yet). */
+  daysOff?: number | null;
   paidDays: number; // workingDays - lopDays
   earnings: IEarningsBreakdown;
   deductions: IDeductionsBreakdown;
@@ -84,6 +86,7 @@ const PayrollEntrySchema = new Schema<IPayrollEntry>(
     salaryStructureSnapshot: { type: Schema.Types.Mixed, required: true },
     workingDays: { type: Number, required: true, default: 30 },
     lopDays: { type: Number, required: true, default: 0 },
+    daysOff: { type: Number, default: null, min: 0, max: 31 },
     paidDays: { type: Number, required: true, default: 30 },
     earnings: {
       basic: { type: Number, required: true, default: 0 },

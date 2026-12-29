@@ -62,6 +62,8 @@ export interface IQuotation extends Document {
   statusNote?: string;
   convertedRef?: string;
   convertedSale?: mongoose.Types.ObjectId | null;
+  /** Who it was for before each "Move to dealer". */
+  movedFrom?: Array<{ kind: string; ref?: mongoose.Types.ObjectId | null; name: string; phone?: string; at: Date; byName?: string }>;
   history: Array<{ status: string; at: Date; by?: mongoose.Types.ObjectId; byName?: string; note?: string }>;
   outlet?: mongoose.Types.ObjectId | null;
   createdBy: mongoose.Types.ObjectId;
@@ -123,6 +125,7 @@ const QuotationSchema = new Schema<IQuotation>(
     statusNote: { type: String, trim: true, default: "" },
     convertedRef: { type: String, trim: true, default: "" },
     convertedSale: { type: Schema.Types.ObjectId, ref: "Sale", default: null },
+    movedFrom: { type: [{ kind: String, ref: { type: Schema.Types.ObjectId, default: null }, name: String, phone: String, at: Date, byName: String, _id: false }], default: [] },
     history: { type: [{ status: String, at: Date, by: { type: Schema.Types.ObjectId, ref: "User" }, byName: String, note: String, _id: false }], default: [] },
     outlet: { type: Schema.Types.ObjectId, ref: "Outlet", default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },

@@ -35,8 +35,7 @@ import {
   ShiftRule,
   summarizeMonth,
   toMin,
-  weekday,
-} from "@/lib/attendance";
+  weekday, ignoresWeeklyOff } from "@/lib/attendance";
 
 export class HrError extends Error {
   status: number;
@@ -104,20 +103,45 @@ async function hrSettings() {
     payRule: (s?.hr?.payRule || "STANDARD") as PayRule,
     paidOffsPerMonth: s?.hr?.paidOffsPerMonth ?? 2,
     payOffDays: s?.hr?.payOffDays !== false,
+    paidOffsReplaceWeekly: s?.hr?.paidOffsReplaceWeekly !== false,
   };
 }
 
 /** The pay rule that applies to one employee: their own, or the company default. */
-export function payRuleFor(emp: { payRule?: string | null; paidOffsPerMonth?: number | null } | null | undefined, cfg: { payRule: PayRule; paidOffsPerMonth: number; payOffDays: boolean }): PayRuleConfig {
+export function payRuleFor(emp: { payRule?: string | null; paidOffsPerMonth?: number | null } | null | undefined, cfg: { payRule: PayRule; paidOffsPerMonth: number; payOffDays: boolean; paidOffsReplaceWeekly?: boolean }): PayRuleConfig {
   const own = emp?.payRule && emp.payRule !== "DEFAULT" ? (emp.payRule as PayRule) : null;
-  return { rule: own || cfg.payRule, paidOffsPerMonth: emp?.paidOffsPerMonth ?? cfg.paidOffsPerMonth, payOffDays: cfg.payOffDays };
+  return { rule: own || cfg.payRule, paidOffsPerMonth: emp?.paidOffsPerMonth ?? cfg.paidOffsPerMonth, payOffDays: cfg.payOffDays, offsReplaceWeekly: cfg.paidOffsReplaceWeekly !== false };
 }
 export { hrSettings };
 
 /** HR setup: how attendance turns into pay. */
 export async function payRules() {
   const c = await hrSettings();
-  return { payRule: c.payRule, paidOffsPerMonth: c.paidOffsPerMonth, payOffDays: c.payOffDays, trackingFrom: c.trackingFrom, latesPerHalfDay: c.latesPerHalfDay };
+  const [staff, own, people] = await Promise.all([
+    User.countDocuments({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] } }),
+    User.aggregate([{ $match: { status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payRule: { $in: ["STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"] } } }, { $group: { _id: "$payRule", n: { $sum: 1 } } }]),
+    User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] } }).select("name employeeCode designation payRule paidOffsPerMonth").sort({ name: 1 }).limit(2000).lean(),
+  ]);
+  return {
+    payRule: c.payRule,
+    paidOffsPerMonth: c.paidOffsPerMonth,
+    payOffDays: c.payOffDays,
+    paidOffsReplaceWeekly: c.paidOffsReplaceWeekly,
+    trackingFrom: c.trackingFrom,
+    latesPerHalfDay: c.latesPerHalfDay,
+    // who is on a rule of their own (set on the employee page), so HR sees the whole picture
+    staff,
+    ownRule: Object.fromEntries(own.map((x: any) => [x._id, x.n])),
+    // everyone, with their own rule / days off if set (HR gives good performers more days off here)
+    people: (people as any[]).map((p) => ({
+      _id: p._id,
+      name: p.name,
+      employeeCode: p.employeeCode,
+      designation: p.designation || "",
+      payRule: p.payRule || "DEFAULT",
+      paidOffsPerMonth: p.paidOffsPerMonth ?? null,
+    })),
+  };
 }
 
 export async function savePayRules(user: JWTPayload, input: Record<string, any>) {
@@ -133,6 +157,7 @@ export async function savePayRules(user: JWTPayload, input: Record<string, any>)
     set["hr.paidOffsPerMonth"] = n;
   }
   if (input.payOffDays !== undefined) set["hr.payOffDays"] = input.payOffDays === true || input.payOffDays === "true";
+  if (input.paidOffsReplaceWeekly !== undefined) set["hr.paidOffsReplaceWeekly"] = input.paidOffsReplaceWeekly === true || input.paidOffsReplaceWeekly === "true";
   if (input.latesPerHalfDay !== undefined) {
     const n = Number(input.latesPerHalfDay);
     if (!Number.isInteger(n) || n < 0 || n > 31) throw new HrError("Late marks per half-day cut: 0 (off) to 31");
@@ -281,6 +306,8 @@ export async function monthAttendanceMany(employeeIds: any[], period: string) {
   const out = [];
   for (const id of ids) {
     const emp: any = empById.get(String(id));
+    const rule = emp ? payRuleFor(emp, cfg) : null;
+    const noWeeklyOff = !!rule && ignoresWeeklyOff(rule);
     if (!emp) continue;
     const key = String(id);
     const userShift = emp.shift ? shiftById.get(String(emp.shift)) || null : null;
@@ -304,7 +331,8 @@ export async function monthAttendanceMany(employeeIds: any[], period: string) {
       const res = evaluateDay({
         date,
         shift: shiftRule(sh),
-        offOverride: r ? r.off : null,
+        // fixed days off a month replace the weekly off: every day is a working day
+        offOverride: noWeeklyOff ? false : r ? r.off : null,
         holiday: hol?.name || null,
         leave: lv ? { code: lv.leaveCode, paid: lv.paid, half: lv.half } : null,
         firstIn,
@@ -327,7 +355,7 @@ export async function monthAttendanceMany(employeeIds: any[], period: string) {
         punches: dayPunches.map((x: any) => ({ at: x.at, type: x.type, source: x.source, hasPhoto: !!x.photo, lat: x.location?.lat, lng: x.location?.lng, place: x.place || null, distanceM: x.distanceM ?? null, note: x.note || "" })),
       } as DayRow;
     });
-    const summary = applyPayRule(summarizeMonth(rows, cfg.latesPerHalfDay), rows, payRuleFor(emp, cfg));
+    const summary = applyPayRule(summarizeMonth(rows, cfg.latesPerHalfDay), rows, rule!);
     const otApprovedMinutes = rows.reduce((s, r) => s + r.otApprovedMin, 0);
     const exempt = attendanceExempt(emp);
     // exempt people: no attendance is taken, so nothing counts as absent / late / loss of pay
@@ -565,7 +593,9 @@ export async function leaveBalances(employeeId: any, year: number) {
 }
 
 async function weeklyOffsFor(employeeId: any) {
-  const emp: any = await User.findById(employeeId).select("shift").lean();
+  const emp: any = await User.findById(employeeId).select("shift payRule paidOffsPerMonth").lean();
+  // fixed days off a month replace the weekly off, so every day of a leave counts
+  if (ignoresWeeklyOff(payRuleFor(emp, await hrSettings()))) return [];
   const sh: any = (emp?.shift && (await Shift.findById(emp.shift).lean())) || (await Shift.findOne({ isDefault: true }).lean());
   return sh?.weeklyOffs || DEFAULT_SHIFT.weeklyOffs;
 }

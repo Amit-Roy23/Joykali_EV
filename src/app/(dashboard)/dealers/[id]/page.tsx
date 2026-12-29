@@ -59,6 +59,11 @@ export default function DealerDetailPage({
           <div className="flex items-center gap-3">
             <h1 className="text-xl font-bold text-slate-900">{dealer.name}</h1>
             <StatusBadge status={dealer.status} />
+            {(can("sales.create") || can("parts.sell")) && (
+              <Link href={`/sales/quotations?party=${dealer._id}&partyName=${encodeURIComponent(dealer.name)}`} id="dealer-quotations">
+                <Button size="sm" variant="outline">Quotations</Button>
+              </Link>
+            )}
             {can("dealer.manage") && <PartyEditButton type="dealer" party={dealer} onSaved={load} onDeleted={() => (window.location.href = "/dealers")} />}
           </div>
           <p className="text-xs text-slate-500">
