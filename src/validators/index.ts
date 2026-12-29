@@ -246,6 +246,8 @@ export const PayrollRunCreateSchema = z.object({
   month: z.number().int().min(1).max(12),
   year: z.number().int().min(2020).max(2035),
   notes: z.string().optional(),
+  /** People who get no payslip this month, with why. */
+  skip: z.array(z.object({ employeeId: z.string().min(1), reason: z.string() })).max(500).optional(),
 });
 
 export const PayrollAdjustSchema = z.object({

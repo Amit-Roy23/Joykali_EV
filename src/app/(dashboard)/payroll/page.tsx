@@ -11,6 +11,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 import { Modal } from "@/components/ui/modal";
 import { Input, Label } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
+import { PayslipChooser, type SkipItem } from "@/components/payslipChooser";
 
 export default function PayrollPage() {
   const { can } = useSession();
@@ -23,6 +24,7 @@ export default function PayrollPage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [notes, setNotes] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [choice, setChoice] = useState<{ skip: SkipItem[]; ok: boolean }>({ skip: [], ok: true });
 
   const fetchRuns = () => {
     setLoading(true);
@@ -40,12 +42,16 @@ export default function PayrollPage() {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!choice.ok) {
+      alert("Write why for everyone unticked (no payslip this month)");
+      return;
+    }
     setGenerating(true);
     try {
       const res = await fetch("/api/payroll/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ year: Number(year), month: Number(month), notes }),
+        body: JSON.stringify({ year: Number(year), month: Number(month), notes, skip: choice.skip }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -170,6 +176,7 @@ export default function PayrollPage() {
         onClose={() => setIsModalOpen(false)}
         title="Generate Monthly Payroll Run"
         description="Auto-pulls active salary structures and calculated incentives for the period"
+        maxWidth="2xl"
       >
         <form onSubmit={handleGenerate} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -209,6 +216,8 @@ export default function PayrollPage() {
             />
           </div>
 
+          {isModalOpen && year >= 2020 && year <= 2035 && <PayslipChooser year={Number(year)} month={Number(month)} onChange={(skip, ok) => setChoice({ skip, ok })} />}
+
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel
@@ -218,7 +227,7 @@ export default function PayrollPage() {
               disabled={generating}
               className="bg-brand-600 hover:bg-brand-500 text-white"
             >
-              {generating ? "Processing..." : "Generate Payroll Draft"}
+              {generating ? "Processing..." : choice.skip.length ? `Generate (${choice.skip.length} without payslip)` : "Generate Payroll Draft"}
             </Button>
           </div>
         </form>

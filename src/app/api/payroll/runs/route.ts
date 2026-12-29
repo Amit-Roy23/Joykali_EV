@@ -43,9 +43,9 @@ export async function POST(req: NextRequest) {
       return errorResponse(parseResult.error.errors[0].message, 400);
     }
 
-    const { year, month, notes } = parseResult.data;
+    const { year, month, notes, skip } = parseResult.data;
 
-    const run = await generateDraftPayrollRun(year, month, auth.user, notes);
+    const run = await generateDraftPayrollRun(year, month, auth.user, notes, skip);
 
     await logAudit({
       user: auth.user,
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
 
     return jsonResponse(run, undefined, 201);
   } catch (error: any) {
-    return errorResponse(error.message || "Failed to generate payroll run", /LOCKED|Month must/.test(error.message || "") ? 409 : 500);
+    return errorResponse(error.message || "Failed to generate payroll run", error.status || (/LOCKED|Month must/.test(error.message || "") ? 409 : 500));
   }
 }
 

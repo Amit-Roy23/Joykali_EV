@@ -57,14 +57,69 @@ function withNotes(compute: (adjustments: any[]) => ReturnType<typeof runPayslip
 const noteRecord = (notes: any[], lines: any[]) =>
   notes.map((n) => ({ id: n.id, code: n.code, kind: n.kind, reason: n.reason, due: n.due, amount: Math.abs(lines.find((l) => String(l.note) === String(n.id))?.amount || 0) }));
 
+/** Bad input from the payroll screens (answered with 400). */
+export class PayrollInputError extends Error {
+  status = 400;
+}
+
+/**
+ * Who could get a payslip for a month: everyone active on the payroll, with whether they are
+ * left out of this month's run (and why), plus the people marked "not on payroll".
+ */
+export async function payslipCandidates(year: number, month: number) {
+  const run: any = await PayrollRun.findOne({ year, month }).select("status skipped runCode").lean();
+  const skipped = new Map((run?.skipped || []).map((x: any) => [String(x.employee), x]));
+  const [staff, notOnPayroll] = await Promise.all([
+    User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payrollExcluded: { $ne: true } }).select("name employeeCode designation role").sort({ name: 1 }).lean(),
+    User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payrollExcluded: true }).select("name employeeCode designation payrollExcludedReason").sort({ name: 1 }).lean(),
+  ]);
+  return {
+    run: run ? { _id: run._id, status: run.status, runCode: run.runCode } : null,
+    staff: (staff as any[]).map((e) => {
+      const s: any = skipped.get(String(e._id));
+      return { _id: e._id, name: e.name, employeeCode: e.employeeCode, designation: e.designation || "", role: e.role, payslip: !s, reason: s?.reason || "" };
+    }),
+    notOnPayroll,
+  };
+}
+
+/** Replace a run's no-payslip list in one go and rebuild the run (manual changes of the others are kept). */
+export async function setPayslipList(runId: string, user: JWTPayload, skip: Array<{ employeeId: string; reason: string }>) {
+  if (!mongoose.isValidObjectId(runId)) throw new PayrollInputError("Payroll run not found");
+  const run = await PayrollRun.findById(runId).select("year month status notes").lean();
+  if (!run) throw new PayrollInputError("Payroll run not found");
+  if (run.status === "LOCKED") throw new PayrollInputError("This payroll run is locked");
+  return generateDraftPayrollRun(run.year, run.month, user, run.notes, skip);
+}
+
 export async function generateDraftPayrollRun(
   year: number,
   month: number,
   user: JWTPayload,
-  notes?: string
+  notes?: string,
+  /** Who gets NO payslip this month (with why). Given = the whole list for the month; omitted = keep the run's list. */
+  skip?: Array<{ employeeId: string; reason: string }>
 ): Promise<IPayrollRun> {
   if (!Number.isInteger(month) || month < 1 || month > 12) {
     throw new Error("Month must be between 1 and 12");
+  }
+  let skipList: Array<{ employee: mongoose.Types.ObjectId; name: string; employeeCode?: string; reason: string; byName: string; at: Date }> | null = null;
+  if (skip) {
+    const seen = new Set<string>();
+    for (const s of skip) {
+      if (!mongoose.isValidObjectId(s.employeeId)) throw new PayrollInputError("Unknown employee in the no-payslip list");
+      if (String(s.reason || "").trim().length < 3) throw new PayrollInputError("Say why each person unticked gets no payslip this month");
+      seen.add(String(s.employeeId));
+    }
+    const people: any[] = await User.find({ _id: { $in: [...seen].map((x) => new mongoose.Types.ObjectId(x)) } }).select("name employeeCode").lean();
+    const byId = new Map(people.map((p) => [String(p._id), p]));
+    skipList = skip
+      .filter((s, i) => skip.findIndex((x) => String(x.employeeId) === String(s.employeeId)) === i)
+      .map((s) => {
+        const p = byId.get(String(s.employeeId));
+        if (!p) throw new PayrollInputError("Unknown employee in the no-payslip list");
+        return { employee: p._id, name: p.name, employeeCode: p.employeeCode, reason: String(s.reason).trim().slice(0, 200), byName: user.name, at: new Date() };
+      });
   }
   const { period, start: periodStart, daysInMonth } = periodFor(year, month);
 
@@ -91,7 +146,7 @@ export async function generateDraftPayrollRun(
     // Fetch active employees
     // Employees only — distributor logins are external partners, not on payroll.
     // Left out: staff not on the payroll (Employees → HR) and anyone skipped for this month.
-    const skippedIds = new Set((existingRun?.skipped || []).map((x: any) => String(x.employee)));
+    const skippedIds = new Set((skipList ?? existingRun?.skipped ?? []).map((x: any) => String(x.employee)));
     const employees = (await User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payrollExcluded: { $ne: true } }).session(session ?? null).lean()).filter((e: any) => !skippedIds.has(String(e._id)));
     const periodEnd = periodFor(year, month).end;
 
@@ -118,6 +173,14 @@ export async function generateDraftPayrollRun(
       payrollRun.approvedBy = undefined;
       payrollRun.approvedAt = undefined;
       payrollRun.notes = notes || payrollRun.notes;
+    }
+    if (skipList) {
+      // keep who / when for people already on the list with the same reason
+      const before = new Map((existingRun?.skipped || []).map((x: any) => [String(x.employee), x]));
+      payrollRun.skipped = skipList.map((s) => {
+        const b: any = before.get(String(s.employee));
+        return b && b.reason === s.reason ? { employee: b.employee, name: b.name, employeeCode: b.employeeCode, reason: b.reason, byName: b.byName, at: b.at } : s;
+      }) as any;
     }
     const includedEmployees: mongoose.Types.ObjectId[] = [];
 
