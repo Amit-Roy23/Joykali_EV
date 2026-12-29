@@ -198,9 +198,11 @@ export function summarizeMonth(days: DayResult[], latesPerHalfDay = 3): MonthSum
  *  - STANDARD: leave types and balances decide (approved paid leave is paid, everything else is LOP).
  *  - NO_WORK_NO_PAY: only days worked are paid. Every absence and every leave — even a "paid" leave
  *    type — is loss of pay. Weekly offs and holidays stay paid unless `payOffDays` is false.
- *  - PAID_OFFS: the first `paidOffsPerMonth` days of absence / unpaid leave in the month are not cut
- *    (e.g. 2 days off a month); anything beyond is LOP. Approved paid leave stays paid on top.
- *    The allowance is pro-rated for someone who joins mid-month, and nothing carries forward.
+ *  - PAID_OFFS: the first `paidOffsPerMonth` days off in the month are not cut (e.g. 2 days off a
+ *    month); anything beyond is LOP. Approved paid leave stays paid on top. The allowance is
+ *    pro-rated for someone who joins mid-month, and nothing carries forward. With
+ *    `offsReplaceWeekly` (the default) these are the person's only days off: the shift's weekly
+ *    off does not apply, so a Sunday not worked uses up one of them. Holidays stay paid.
  * Late-mark penalties are added under every rule.
  */
 export type PayRule = "STANDARD" | "NO_WORK_NO_PAY" | "PAID_OFFS";
@@ -209,6 +211,41 @@ export interface PayRuleConfig {
   rule: PayRule;
   paidOffsPerMonth?: number;
   payOffDays?: boolean;
+  /** PAID_OFFS: the days off replace the weekly off (default true); false = on top of it. */
+  offsReplaceWeekly?: boolean;
+}
+
+/** PAID_OFFS days off, for someone in service `inServiceDays` of a `monthDays`-day month (rounded down to half days). */
+export function paidOffsAllowance(perMonth: number, inServiceDays: number, monthDays: number) {
+  const n = Math.max(0, Number(perMonth) || 0);
+  return monthDays ? Math.floor(((n * Math.min(inServiceDays, monthDays)) / monthDays) * 2) / 2 : 0;
+}
+
+/** Whether the shift's weekly off is ignored for this rule (the fixed days off replace it). */
+export const ignoresWeeklyOff = (cfg: PayRuleConfig) => cfg.rule === "PAID_OFFS" && cfg.offsReplaceWeekly !== false;
+
+/**
+ * Loss of pay when attendance is NOT tracked: HR enters the days the person did not work
+ * (`daysOff`: days off, absence, unpaid leave — not holidays, and not the weekly off unless
+ * the fixed days off replace it) and the rule turns that into LOP.
+ *  - STANDARD: every day off entered is LOP (as before).
+ *  - NO_WORK_NO_PAY: every day off is LOP, plus the weekly offs and holidays when they are unpaid.
+ *  - PAID_OFFS: days off beyond the month's allowance are LOP.
+ */
+export function lopFromDaysOff(cfg: PayRuleConfig, m: { daysOff: number; monthDays: number; inServiceDays?: number; offDays?: number }) {
+  const rule: PayRule = PAY_RULES.includes(cfg.rule) ? cfg.rule : "STANDARD";
+  const daysOff = Math.max(0, Number(m.daysOff) || 0);
+  const cap = (v: number) => Math.min(m.monthDays, Math.max(0, v));
+  if (rule === "NO_WORK_NO_PAY") {
+    const offs = cfg.payOffDays === false ? Math.max(0, m.offDays || 0) : 0;
+    return { rule, daysOff, allowed: 0, used: 0, lop: cap(daysOff + offs) };
+  }
+  if (rule === "PAID_OFFS") {
+    const allowed = paidOffsAllowance(cfg.paidOffsPerMonth ?? 2, m.inServiceDays ?? m.monthDays, m.monthDays);
+    const used = Math.min(allowed, daysOff);
+    return { rule, daysOff, allowed, used, lop: cap(daysOff - used) };
+  }
+  return { rule, daysOff, allowed: 0, used: 0, lop: cap(daysOff) };
 }
 
 export interface PayRuleSummary extends MonthSummary {
@@ -233,10 +270,9 @@ export function applyPayRule(summary: MonthSummary, days: DayResult[], cfg: PayR
     return { ...base, ruleLop, lop: cap(dayLop + ruleLop + summary.latePenaltyLop) };
   }
   if (rule === "PAID_OFFS") {
-    const perMonth = Math.max(0, Number(cfg.paidOffsPerMonth ?? 2) || 0);
     const inService = days.filter((d) => d.status !== "NOT_JOINED").length;
     // pro-rated for part of a month in service, rounded down to half days
-    const allowed = days.length ? Math.floor(((perMonth * inService) / days.length) * 2) / 2 : 0;
+    const allowed = paidOffsAllowance(cfg.paidOffsPerMonth ?? 2, inService, days.length);
     const used = Math.min(allowed, dayLop);
     return { ...base, paidOffsAllowed: allowed, paidOffsUsed: used, lop: cap(dayLop - used + summary.latePenaltyLop) };
   }

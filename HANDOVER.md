@@ -285,3 +285,9 @@ are kept in memory for a few seconds), but the distance still decides how fast i
 - Left-out people get no payslip, no salary, no advance instalment; claims and staff notes wait for the next payroll. A locked run cannot be changed.
 - Permanently off payroll: employee page → HR record → "Not on payroll".
 - API: `GET /api/payroll/candidates?year=&month=`, `POST /api/payroll/runs` with `skip: [{employeeId, reason}]`, `PUT /api/payroll/runs/:id/skip` with the whole list.
+
+## Pay rules: fixed days off and days off without attendance
+
+- **Fixed days off a month** (HR → HR setup → Pay rules; also linked from Settings and Payroll): "These are their only days off (no weekly off)" is ticked by default — every day is a working day and a Sunday not worked uses one of the N days. Untick it to keep the weekly off and give the N days on top. Holidays stay paid. Leave applied by such staff counts Sundays too.
+- **Attendance not used for pay** ("Attendance counts for pay from" empty): payroll still applies the rule. Each person on no-work-no-pay or fixed days off shows "days off not entered — Adjust" on the run; HR enters "Days off taken this month" in Adjust and the loss of pay follows (`lopFromDaysOff` in `src/lib/attendance.ts`). The days off are kept when the run is regenerated (`PayrollEntry.daysOff`, `hrAuto.payRule`).
+- STANDARD staff keep the plain "LOP days" box.

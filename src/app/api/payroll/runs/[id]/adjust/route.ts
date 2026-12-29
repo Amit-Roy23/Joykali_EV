@@ -27,12 +27,12 @@ export async function POST(
       return errorResponse(parseResult.error.errors[0].message, 400);
     }
 
-    const { entryId, workingDays, lopDays, adjustment, tds, advanceRecovery } =
+    const { entryId, workingDays, lopDays, daysOff, adjustment, tds, advanceRecovery } =
       parseResult.data;
 
     const updated = await adjustPayrollEntry(
       entryId,
-      { workingDays, lopDays, adjustment, tds, advanceRecovery },
+      { workingDays, lopDays, daysOff, adjustment, tds, advanceRecovery },
       auth.user
     );
 
@@ -44,6 +44,7 @@ export async function POST(
       after: {
         workingDays: updated.workingDays,
         lopDays: updated.lopDays,
+        daysOff: updated.daysOff ?? undefined,
         grossPay: updated.grossPay,
         netPay: updated.netPay,
       },
@@ -51,7 +52,7 @@ export async function POST(
 
     return jsonResponse(updated);
   } catch (error: any) {
-    return errorResponse(error.message || "Failed to adjust payroll entry", 500);
+    return errorResponse(error.message || "Failed to adjust payroll entry", error.status || 500);
   }
 }
 

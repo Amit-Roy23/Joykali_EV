@@ -231,6 +231,19 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {/* Pay rules live in HR setup; point there from Settings, where people look first */}
+        <Card id="settings-pay-rules">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Pay rules for days off</p>
+              <p className="text-xs text-slate-500">No work no pay, or a fixed number of days off a month (e.g. 2) — company-wide in HR setup, per person on the employee page.</p>
+            </div>
+            <a href="/hr#setup" className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-slate-50">
+              Open pay rules
+            </a>
+          </CardContent>
+        </Card>
+
         {/* Statutory Deductions */}
         <Card>
           <CardHeader>

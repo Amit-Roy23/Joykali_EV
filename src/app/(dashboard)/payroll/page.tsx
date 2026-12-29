@@ -82,6 +82,12 @@ export default function PayrollPage() {
             Monthly salary processing, automatic incentive integration, statutory deductions and payslip generation
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {can("hr.manage") && (
+          <Link href="/hr#setup" id="payroll-pay-rules">
+            <Button size="sm" variant="outline">Pay rules (days off)</Button>
+          </Link>
+        )}
         {can("payroll.run") && (
         <Button
           size="sm"
@@ -91,6 +97,7 @@ export default function PayrollPage() {
           <PlusCircle className="w-4 h-4" /> Run Payroll Draft
         </Button>
         )}
+        </div>
       </div>
 
       <Card>

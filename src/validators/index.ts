@@ -254,6 +254,7 @@ export const PayrollAdjustSchema = z.object({
   entryId: z.string().min(1),
   workingDays: z.number().min(0).max(31).optional(),
   lopDays: z.number().min(0).max(31).optional(),
+  daysOff: z.number().min(0).max(31).optional(),
   adjustment: z
     .object({
       amount: z.number(), // in rupees in form

@@ -70,6 +70,8 @@ export interface ISetting extends Document {
     paidOffsPerMonth?: number;
     /** NO_WORK_NO_PAY: weekly offs and holidays are still paid. */
     payOffDays?: boolean;
+    /** Fixed days off replace the weekly off (true) or come on top of it (false). */
+    paidOffsReplaceWeekly?: boolean;
   };
   accounts?: {
     /** Heads offered for company expenses (and budgets). */
@@ -161,6 +163,7 @@ const SettingSchema = new Schema<ISetting>(
       payRule: { type: String, enum: ["STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"], default: "STANDARD" },
       paidOffsPerMonth: { type: Number, default: 2, min: 0, max: 15 },
       payOffDays: { type: Boolean, default: true },
+      paidOffsReplaceWeekly: { type: Boolean, default: true },
     },
     accounts: {
       expenseCategories: {

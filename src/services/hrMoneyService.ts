@@ -11,8 +11,8 @@ import { logAudit } from "@/lib/audit";
 import { generateFyCode } from "@/lib/codeGenerator";
 import { rupeesToPaise } from "@/lib/money";
 import { getCurrentPeriod, periodFor } from "@/lib/period";
-import { datesBetween, finalSettlement, istDate, overtimePay, recoveryDue } from "@/lib/attendance";
-import { assertApprover, HrError, hrSettings, leaveBalances, monthAttendance, todayIst } from "./hrService";
+import { datesBetween, finalSettlement, istDate, overtimePay, PayRuleConfig, recoveryDue } from "@/lib/attendance";
+import { assertApprover, HrError, hrSettings, leaveBalances, monthAttendance, payRuleFor, todayIst } from "./hrService";
 
 const oid = (v: any) => new mongoose.Types.ObjectId(String(v));
 const same = (a: any, b: any) => !!a && !!b && String(a) === String(b);
@@ -258,6 +258,11 @@ export interface HrPayrollInputs {
   claims: Array<{ id: mongoose.Types.ObjectId; code: string; amount: number }>;
   loans: Array<{ id: mongoose.Types.ObjectId; code: string; amount: number }>;
   attendance?: any;
+  /**
+   * Attendance not tracked but the person is on "no work no pay" or "fixed days off": the payroll
+   * asks HR for their days off and this rule turns them into loss of pay.
+   */
+  manualRule: null | { rule: PayRuleConfig["rule"]; paidOffsPerMonth: number; payOffDays: boolean; offsReplaceWeekly: boolean; monthDays: number; inServiceDays: number; offDays: number };
 }
 
 export async function hrPayrollInputs(
@@ -290,6 +295,15 @@ export async function hrPayrollInputs(
     claims: claims.map((c: any) => ({ id: c._id, code: c.code, amount: c.amount })),
     loans: loanRows,
     attendance: att.tracking ? att.summary : null,
+    manualRule: (() => {
+      if (att.tracking) return null;
+      const r = payRuleFor(employee, cfg);
+      if (r.rule === "STANDARD") return null;
+      const inService = att.days.filter((d: any) => d.status !== "NOT_JOINED").length;
+      // holidays + weekly offs in the month (unpaid only under no work no pay with offs unpaid)
+      const offDays = att.days.filter((d: any) => d.holiday || d.status === "HOLIDAY" || d.status === "WEEKLY_OFF").length;
+      return { rule: r.rule, paidOffsPerMonth: r.paidOffsPerMonth ?? 2, payOffDays: r.payOffDays !== false, offsReplaceWeekly: r.offsReplaceWeekly !== false, monthDays: att.days.length, inServiceDays: inService, offDays };
+    })(),
   };
 }
 

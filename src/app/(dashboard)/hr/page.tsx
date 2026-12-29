@@ -532,7 +532,8 @@ function PayRulesCard() {
     setMsg(null);
     setBusy(true);
     try {
-      await api("/api/hr/pay-rules", { method: "PUT", json: { ...f, paidOffsPerMonth: Number(f.paidOffsPerMonth || 0), latesPerHalfDay: Number(f.latesPerHalfDay || 0) } });
+      const { staff: _s, ownRule: _o, ...body } = f;
+      await api("/api/hr/pay-rules", { method: "PUT", json: { ...body, paidOffsPerMonth: Number(f.paidOffsPerMonth || 0), latesPerHalfDay: Number(f.latesPerHalfDay || 0) } });
       setMsg("Pay rules saved — this month's attendance and the next payroll draft use them");
     } catch (e: any) {
       setErr(e.message);
@@ -565,6 +566,17 @@ function PayRulesCard() {
               <p className="text-xs text-slate-500">Covers absence and unpaid leave. Not carried forward; less for someone who joins mid-month. Approved paid leave is still paid on top.</p>
             </div>
           )}
+          {f.payRule === "PAID_OFFS" && (
+            <label className="flex items-start gap-2 text-sm">
+              <input id="pr-replace" type="checkbox" className="mt-0.5" checked={f.paidOffsReplaceWeekly} onChange={(e) => setF({ ...f, paidOffsReplaceWeekly: e.target.checked })} />
+              <span>
+                These are their only days off (no weekly off)
+                <span className="block text-xs text-slate-500">
+                  Ticked: every day is a working day and a Sunday not worked uses one of the {f.paidOffsPerMonth || 0}. Unticked: the weekly off stays and the {f.paidOffsPerMonth || 0} come on top. Holidays stay paid either way.
+                </span>
+              </span>
+            </label>
+          )}
           {f.payRule === "NO_WORK_NO_PAY" && (
             <label className="flex items-start gap-2 text-sm sm:col-span-2">
               <input id="pr-offdays" type="checkbox" className="mt-0.5" checked={f.payOffDays} onChange={(e) => setF({ ...f, payOffDays: e.target.checked })} />
@@ -583,6 +595,32 @@ function PayRulesCard() {
             <Label>Attendance counts for pay from</Label>
             <Input id="pr-from" type="date" value={f.trackingFrom} onChange={(e) => setF({ ...f, trackingFrom: e.target.value })} />
             <p className="text-xs text-slate-500">Empty = attendance not used for pay; HR enters loss-of-pay days on the payroll by hand.</p>
+          </div>
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600" id="pr-how">
+            {f.payRule === "STANDARD" && !Object.keys(f.ownRule || {}).some((k) => k !== "STANDARD") ? (
+              <>Example: absence beyond approved paid leave is cut from pay.</>
+            ) : (
+              <>
+                <b>Example</b> ({f.payRule === "PAID_OFFS" ? `${f.paidOffsPerMonth || 0} days off` : "no work, no pay"}, 30-day month):{" "}
+                {f.payRule === "PAID_OFFS"
+                  ? `takes 3 days off → ${Math.max(0, 3 - Number(f.paidOffsPerMonth || 0))} day(s) cut; takes ${f.paidOffsPerMonth || 0} or fewer → full pay.`
+                  : `takes 3 days off → 3 days cut${f.payOffDays ? "" : ", plus the month's weekly offs and holidays"}.`}
+                <br />
+                {f.trackingFrom ? (
+                  <>Attendance counts for pay from {f.trackingFrom}: payroll takes the days off from the punches and leaves on its own.</>
+                ) : (
+                  <span className="font-semibold text-amber-700">
+                    Attendance is not used for pay (“Attendance counts for pay from” is empty), so on each payroll HR enters every person&apos;s “days off taken” (Payroll → open the month → Adjust) and the rule works out the cut.
+                  </span>
+                )}
+              </>
+            )}
+            {Object.keys(f.ownRule || {}).length > 0 && (
+              <p className="mt-1">
+                Own rule set on the employee page:{" "}
+                {Object.entries(f.ownRule).map(([k, n]: any) => `${n} on ${k === "NO_WORK_NO_PAY" ? "no work no pay" : k === "PAID_OFFS" ? "fixed days off" : "leave balance"}`).join(", ")}; everyone else ({f.staff - Object.values(f.ownRule).reduce((a: number, b: any) => a + b, 0)}) follows this rule.
+              </p>
+            )}
           </div>
           <div className="sm:col-span-2">
             <Button id="pr-save" size="sm" disabled={busy} onClick={save}>
