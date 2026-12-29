@@ -277,3 +277,11 @@ are kept in memory for a few seconds), but the distance still decides how fast i
 - *The only Admin lost the password* — from a computer with the database connection (`MONGODB_URI` in
   `.env`, see DEPLOY-VERCEL.md): `pnpm setup:admin --password='New-Pass-2026' --reset`, then sign in
   and change it.
+
+## Choosing who gets a payslip (month end)
+
+- **Payroll → Generate**: the form lists everyone on the payroll, all ticked. Untick anyone who gets no payslip this month and write why (one reason each, or one for all). The button says how many are left out.
+- **On a draft / approved run**: "Who gets a payslip (n left out)" at the top opens the same list; saving rebuilds the run (other people's manual adjustments stay; approvals restart). The per-row "Skip" and "Include again" still work.
+- Left-out people get no payslip, no salary, no advance instalment; claims and staff notes wait for the next payroll. A locked run cannot be changed.
+- Permanently off payroll: employee page → HR record → "Not on payroll".
+- API: `GET /api/payroll/candidates?year=&month=`, `POST /api/payroll/runs` with `skip: [{employeeId, reason}]`, `PUT /api/payroll/runs/:id/skip` with the whole list.

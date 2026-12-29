@@ -6,6 +6,7 @@ import React, { useEffect, useState, use } from "react";
 import { StatutoryCard } from "@/components/statutoryCard";
 import Link from "next/link";
 import {
+  Users,
   ArrowLeft,
   Download,
   Lock,
@@ -21,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Modal } from "@/components/ui/modal";
+import { PayslipChooser, type SkipItem } from "@/components/payslipChooser";
 import { Input, Label } from "@/components/ui/input";
 import { formatINR } from "@/lib/money";
 
@@ -47,6 +49,25 @@ export default function PayrollRunDetailPage({
   const [skipReason, setSkipReason] = useState("");
   const [skipErr, setSkipErr] = useState<string | null>(null);
   const [skipBusy, setSkipBusy] = useState(false);
+  const [chooseOpen, setChooseOpen] = useState(false);
+  const [choice, setChoice] = useState<{ skip: SkipItem[]; ok: boolean }>({ skip: [], ok: true });
+  const [chooseErr, setChooseErr] = useState<string | null>(null);
+  const saveChoice = async () => {
+    if (!choice.ok) return setChooseErr("Write why for everyone unticked");
+    setSkipBusy(true);
+    setChooseErr(null);
+    try {
+      const res = await fetch(`/api/payroll/runs/${id}/skip`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skip: choice.skip }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.success === false) throw new Error(j.error || "Failed");
+      setChooseOpen(false);
+      fetchRun();
+    } catch (e: any) {
+      setChooseErr(e.message);
+    } finally {
+      setSkipBusy(false);
+    }
+  };
   const skip = async (employeeId: string, include: boolean, reason?: string) => {
     setSkipBusy(true);
     setSkipErr(null);
@@ -209,6 +230,11 @@ export default function PayrollRunDetailPage({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {!isLocked && can("payroll.adjust") && (
+            <Button id="choose-payslips" size="sm" variant="outline" onClick={() => { setChooseErr(null); setChooseOpen(true); }}>
+              <Users className="w-4 h-4" /> Who gets a payslip{(run.skipped || []).length ? ` (${(run.skipped || []).length} left out)` : ""}
+            </Button>
+          )}
           {/* Excel Register */}
           {can("payroll.view") && (
             <a href={`/api/payroll/runs/${run._id}/excel`} download>
@@ -446,6 +472,15 @@ export default function PayrollRunDetailPage({
           <Button id="skip-save" disabled={skipBusy} onClick={() => (skipReason.trim().length < 3 ? setSkipErr("Write the reason") : skip(String(skipFor.employee?._id), false, skipReason))}>
             No payslip this month
           </Button>
+        </div>
+      </Modal>
+
+      <Modal isOpen={chooseOpen} onClose={() => setChooseOpen(false)} maxWidth="2xl" title={`Payslips for ${run.month}/${run.year}`} description="Ticked people get a payslip in this run. Saving rebuilds the run; manual adjustments of the others are kept, approvals collected so far are cleared.">
+        {chooseOpen && <PayslipChooser year={run.year} month={run.month} onChange={(skip, ok) => setChoice({ skip, ok })} />}
+        {chooseErr && <p className="mt-2 text-sm text-red-600">{chooseErr}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setChooseOpen(false)}>Cancel</Button>
+          <Button id="choose-save" disabled={skipBusy} onClick={saveChoice}>{skipBusy ? "Saving…" : "Save"}</Button>
         </div>
       </Modal>
 
