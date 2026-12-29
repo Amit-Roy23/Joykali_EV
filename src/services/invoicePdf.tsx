@@ -98,13 +98,31 @@ export interface GstInvoiceData {
 const n2 = (p: number) => (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (r: number) => (Number.isInteger(r) ? `${r}.00` : String(r));
 
+/**
+ * A long address wraps only between its comma-separated parts, so "DIST- PASCHIM MEDINIPUR"
+ * stays on one line: spaces inside a short part become non-breaking. A part too long for a
+ * line keeps its normal spaces and wraps as usual.
+ */
+export function keepPartsWhole(address: string) {
+  return address
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => (part.length <= 48 ? part.replace(/ /g, "\u00A0") : part))
+    .join(", ");
+}
+
 const BORDER = "#1f2937";
 const s = StyleSheet.create({
   page: { padding: 22, fontSize: 8.6, fontFamily: "Helvetica", color: "#111827" },
   frame: { borderWidth: 1, borderColor: BORDER, flexGrow: 1 },
-  head: { alignItems: "center", paddingTop: 8, paddingBottom: 6, paddingHorizontal: 10, position: "relative", minHeight: 74 },
-  logo: { position: "absolute", left: 14, top: 6, width: 62, height: 62 },
-  name: { fontSize: 18, fontFamily: "Helvetica-Bold", letterSpacing: 0.5, color: "#0b2a6b" },
+  // logo | centred company block | blank of the logo's width: the text stays centred on the
+  // page and wraps between the two side columns, so a long address never runs over the logo
+  head: { flexDirection: "row", alignItems: "center", paddingTop: 8, paddingBottom: 6, paddingHorizontal: 10, minHeight: 74 },
+  headSide: { width: 70, alignItems: "flex-start", justifyContent: "center" },
+  headText: { flex: 1, alignItems: "center", paddingHorizontal: 4 },
+  logo: { width: 62, height: 62 },
+  name: { fontSize: 18, fontFamily: "Helvetica-Bold", letterSpacing: 0.5, color: "#0b2a6b", textAlign: "center" },
   line: { fontSize: 8.6, marginTop: 1.5, textAlign: "center" },
   titleRow: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: BORDER, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingVertical: 3, position: "relative" },
   title: { fontSize: 12, fontFamily: "Helvetica-Bold", letterSpacing: 1 },
@@ -171,18 +189,24 @@ function GstInvoice({ d }: { d: GstInvoiceData }) {
           <View style={s.head}>
             {/* the company's own logo on its invoices; partner-to-partner invoices print the seller without it */}
             {d.showLogo !== false ? (
-              // eslint-disable-next-line jsx-a11y/alt-text
-              <Image src={LOGO_PNG_DATA_URI} style={s.logo} />
+              <View style={s.headSide}>
+                {/* eslint-disable-next-line jsx-a11y/alt-text */}
+                <Image src={LOGO_PNG_DATA_URI} style={s.logo} />
+              </View>
             ) : null}
-            <Text style={s.name}>{c.name.toUpperCase()}</Text>
-            <Text style={s.line}>{[c.address, c.city].filter(Boolean).join(", ").toUpperCase()}</Text>
-            <Text style={s.line}>
-              {[c.state, c.pincode].filter(Boolean).join(" , ").toUpperCase()}
-            </Text>
-            <Text style={s.line}>Phone : {c.phone}</Text>
-            <Text style={s.line}>
-              {c.website ? `Website : ${c.website.replace(/^https?:\/\//, "")}   ` : ""}E-Mail : {c.email}
-            </Text>
+            <View style={s.headText}>
+              <Text style={s.name}>{c.name.toUpperCase()}</Text>
+              <Text style={s.line}>{keepPartsWhole([c.address, c.city].filter(Boolean).join(", ").toUpperCase())}</Text>
+              <Text style={s.line}>
+                {[c.state, c.pincode].filter(Boolean).join(" , ").toUpperCase()}
+              </Text>
+              <Text style={s.line}>Phone : {c.phone}</Text>
+              <Text style={s.line}>
+                {c.website ? `Website : ${c.website.replace(/^https?:\/\//, "")}   ` : ""}E-Mail : {c.email}
+              </Text>
+            </View>
+            {/* same width as the logo, so the block stays centred on the page */}
+            {d.showLogo !== false ? <View style={s.headSide} /> : null}
           </View>
           <View style={s.titleRow}>
             <Text style={s.title}>{d.title}</Text>
