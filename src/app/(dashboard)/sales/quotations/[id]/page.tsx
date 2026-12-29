@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Check, Copy, Download, FilePen, Loader2, MessageCircle, Receipt, RotateCcw, Send, X } from "lucide-react";
+import { ArrowRightLeft, Check, Copy, Download, FilePen, Loader2, MessageCircle, Receipt, RotateCcw, Send, X } from "lucide-react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -35,6 +35,7 @@ function QuotationView() {
   const [ask, setAsk] = useState<null | "REJECT" | "CANCEL">(null);
   const [convert, setConvert] = useState(false);
   const [ref, setRef] = useState("");
+  const [move, setMove] = useState(false);
   const load = useCallback(() => {
     api<any>(`/api/quotations/${id}`).then(setQ).catch((e) => setErr(e.message));
   }, [id]);
@@ -146,6 +147,11 @@ function QuotationView() {
             <RotateCcw className="h-4 w-4" /> Reopen
           </Button>
         )}
+        {q.canChange && s !== "CONVERTED" && s !== "CANCELLED" && (
+          <Button id="q-move" variant="outline" disabled={busy} onClick={() => setMove(true)}>
+            <ArrowRightLeft className="h-4 w-4" /> {q.party.kind === "DEALER" || q.party.kind === "DISTRIBUTOR" ? (q.party.ref ? "Move to another dealer" : "Move to dealer") : "Move to dealer"}
+          </Button>
+        )}
         {q.canChange && live && (
           <>
             <Button id="q-reject" variant="ghost" disabled={busy} onClick={() => setAsk("REJECT")}>
@@ -162,13 +168,25 @@ function QuotationView() {
         <div className="grid gap-4 text-sm sm:grid-cols-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">For ({q.party.kind.toLowerCase()})</p>
-            <p className="font-semibold">{q.party.name}</p>
+            <p className="font-semibold">
+              {q.party.name}
+              {(q.party.kind === "DEALER" || q.party.kind === "DISTRIBUTOR") && !q.party.ref && (
+                <span id="q-prospect" className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                  new — not in the system yet
+                </span>
+              )}
+            </p>
             {q.party.contactPerson && <p>Attn: {q.party.contactPerson}</p>}
             {q.party.address && <p className="text-slate-600">{q.party.address}</p>}
             <p className="text-slate-600">{[q.party.phone, q.party.email].filter(Boolean).join(" · ")}</p>
             <p className="text-slate-600">
               GSTIN {q.party.gstin || "unregistered"} · {STATE_NAMES[q.party.stateCode] || q.party.stateCode}
             </p>
+            {(q.movedFrom || []).length > 0 && (
+              <p className="mt-1 text-xs text-slate-500" id="q-moved-from">
+                Earlier for: {q.movedFrom.map((m: any) => `${m.name} (${String(m.kind).toLowerCase()}) — moved by ${m.byName || "?"} on ${dt(m.at)}`).join("; ")}
+              </p>
+            )}
           </div>
           <div className="sm:text-right">
             {q.subject && <p className="font-semibold">{q.subject}</p>}
@@ -276,6 +294,7 @@ function QuotationView() {
           load();
         }}
       />
+      {move && <MoveModal q={q} err={err} onClose={() => setMove(false)} onMove={async (body) => (await act("MOVE", body, "Moved — the quotation and its PDF now show the new party")) && setMove(false)} />}
       <Modal isOpen={convert} onClose={() => setConvert(false)} title="Mark converted" description="The sale invoice or dealer order made from this quotation.">
         <div className="space-y-3">
           <div className="space-y-1.5">
@@ -300,5 +319,88 @@ function QuotationView() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+/** Put the quotation on a dealer / distributor record (a prospect who has joined, or a different dealer). */
+function MoveModal({ q, err: moveErr, onClose, onMove }: { q: any; err: string | null; onClose: () => void; onMove: (body: any) => Promise<any> }) {
+  const [o, setO] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [kind, setKind] = useState(q.party.kind === "DISTRIBUTOR" ? "DISTRIBUTOR" : "DEALER");
+  const [refId, setRefId] = useState("");
+  const [find, setFind] = useState(q.party.ref ? "" : q.party.name.split(" ")[0] || "");
+  const [reprice, setReprice] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<any>("/api/quotations/options").then(setO).catch((e) => setErr(e.message));
+  }, []);
+  const list: any[] = (kind === "DEALER" ? o?.dealers : o?.distributors) || [];
+  const shown = list.filter((d) => !find || `${d.name} ${d.dealerCode || d.distributorCode} ${d.city} ${d.phone}`.toLowerCase().includes(find.toLowerCase()));
+  const picked = list.find((d) => d._id === refId);
+  const pickedState = picked ? picked.stateCode || String(picked.gstin || "").slice(0, 2) : "";
+  const taxChanges = picked && o && (pickedState !== o.stateCode) !== !!q.interState;
+  return (
+    <Modal isOpen onClose={onClose} title={`Move ${q.code} to a dealer`} description="The quotation keeps its number, lines and rates; it is now addressed to the dealer you choose (their name, GSTIN and state). Who it was for before is kept on the quotation.">
+      <div className="space-y-3" id="q-move-modal">
+        <div className="flex gap-2">
+          {["DEALER", "DISTRIBUTOR"].map((k) => (
+            <button key={k} type="button" onClick={() => { setKind(k); setRefId(""); }} className={`rounded-full border px-3 py-1 text-sm font-semibold ${kind === k ? "border-ink-900 bg-ink-900 text-white" : "border-slate-200 bg-white text-slate-600"}`}>
+              {k === "DEALER" ? "Dealer" : "Distributor"}
+            </button>
+          ))}
+        </div>
+        {!o ? (
+          err ? <Notice>{err}</Notice> : <Skeleton className="h-24" />
+        ) : list.length === 0 ? (
+          <Notice tone="info">No {kind.toLowerCase()}s you can see. Add the {kind.toLowerCase()} first (Business Network), then move the quotation.</Notice>
+        ) : (
+          <>
+            <Input aria-label="Find" placeholder="Find by name, code, town, phone" value={find} onChange={(e) => setFind(e.target.value)} />
+            <select id="q-move-to" className="field !h-auto py-1" size={Math.min(8, Math.max(3, shown.length))} value={refId} onChange={(e) => setRefId(e.target.value)}>
+              {shown.map((d) => (
+                <option key={d._id} value={d._id} disabled={String(q.party.ref || "") === d._id}>
+                  {d.name} · {d.dealerCode || d.distributorCode} · {d.city}
+                </option>
+              ))}
+            </select>
+            {shown.length === 0 && <p className="text-xs text-slate-500">Nothing matches “{find}”.</p>}
+          </>
+        )}
+        {picked && (
+          <p className="text-xs text-slate-600">
+            {picked.ownerName} · {picked.phone} · GSTIN {picked.gstin || "—"} · {STATE_NAMES[pickedState] || pickedState}
+            {taxChanges && <span className="block font-semibold text-amber-700">Different state: the GST is worked out again ({pickedState !== o.stateCode ? "IGST" : "CGST + SGST"}).</span>}
+          </p>
+        )}
+        {q.storedStatus === "DRAFT" ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input id="q-move-reprice" type="checkbox" className="mt-0.5" checked={reprice} onChange={(e) => setReprice(e.target.checked)} />
+            <span>
+              Use the {kind.toLowerCase()} price list
+              <span className="block text-xs text-slate-500">Vehicles and items get the {kind.toLowerCase()} price (discounts cleared). Unticked: the rates stay as quoted.</span>
+            </span>
+          </label>
+        ) : (
+          <p className="text-xs text-slate-500">The rates stay as quoted (the quote was already sent). For new prices, move it, then use “Revise”.</p>
+        )}
+        {moveErr && <Notice>{moveErr}</Notice>}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Back
+          </Button>
+          <Button
+            id="q-move-save"
+            disabled={!refId || busy}
+            onClick={async () => {
+              setBusy(true);
+              await onMove({ kind, refId, reprice });
+              setBusy(false);
+            }}
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4" />} Move
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

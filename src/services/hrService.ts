@@ -117,9 +117,10 @@ export { hrSettings };
 /** HR setup: how attendance turns into pay. */
 export async function payRules() {
   const c = await hrSettings();
-  const [staff, own] = await Promise.all([
+  const [staff, own, people] = await Promise.all([
     User.countDocuments({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] } }),
     User.aggregate([{ $match: { status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] }, payRule: { $in: ["STANDARD", "NO_WORK_NO_PAY", "PAID_OFFS"] } } }, { $group: { _id: "$payRule", n: { $sum: 1 } } }]),
+    User.find({ status: "ACTIVE", role: { $in: [...EMPLOYEE_ROLES] } }).select("name employeeCode designation payRule paidOffsPerMonth").sort({ name: 1 }).limit(2000).lean(),
   ]);
   return {
     payRule: c.payRule,
@@ -131,6 +132,15 @@ export async function payRules() {
     // who is on a rule of their own (set on the employee page), so HR sees the whole picture
     staff,
     ownRule: Object.fromEntries(own.map((x: any) => [x._id, x.n])),
+    // everyone, with their own rule / days off if set (HR gives good performers more days off here)
+    people: (people as any[]).map((p) => ({
+      _id: p._id,
+      name: p.name,
+      employeeCode: p.employeeCode,
+      designation: p.designation || "",
+      payRule: p.payRule || "DEFAULT",
+      paidOffsPerMonth: p.paidOffsPerMonth ?? null,
+    })),
   };
 }
 

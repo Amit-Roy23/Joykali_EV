@@ -37,6 +37,9 @@ function listRate(m: any, priceList: string) {
   return (p || 0) / 100;
 }
 
+/** "Dealer" / "Distributor" picked as someone not in the system yet (a prospect). */
+const NEW = "NEW";
+
 /** New quotation, or edit of a draft (`initial` = the saved quote). */
 export function QuotationForm({ initial }: { initial?: any }) {
   const router = useRouter();
@@ -59,7 +62,7 @@ export function QuotationForm({ initial }: { initial?: any }) {
         setO(r);
         if (initial) {
           const p = initial.party;
-          setParty({ kind: p.kind, refId: p.ref ? String(p.ref) : "", name: p.name || "", contactPerson: p.contactPerson || "", phone: p.phone || "", email: p.email || "", address: p.address || "", gstin: p.gstin || "", stateCode: p.stateCode || r.stateCode });
+          setParty({ kind: p.kind, refId: p.ref ? String(p.ref) : p.kind === "DEALER" || p.kind === "DISTRIBUTOR" ? NEW : "", name: p.name || "", contactPerson: p.contactPerson || "", phone: p.phone || "", email: p.email || "", address: p.address || "", gstin: p.gstin || "", stateCode: p.stateCode || r.stateCode });
           setPriceList(initial.priceList || "RETAIL");
           setDate(initial.date);
           setValidUntil(initial.validUntil);
@@ -93,8 +96,9 @@ export function QuotationForm({ initial }: { initial?: any }) {
       .catch((e) => setErr(e.message));
   }, [initial]);
 
+  const isNewPartner = (party.kind === "DEALER" || party.kind === "DISTRIBUTOR") && party.refId === NEW;
   const partner = party.kind === "DEALER" ? o?.dealers.find((d: any) => d._id === party.refId) : party.kind === "DISTRIBUTOR" ? o?.distributors.find((d: any) => d._id === party.refId) : null;
-  const buyerState = party.kind === "DEALER" || party.kind === "DISTRIBUTOR" ? partner?.stateCode || (partner?.gstin || "").slice(0, 2) : /^\d{2}/.test(party.gstin) ? party.gstin.slice(0, 2) : party.stateCode;
+  const buyerState = (party.kind === "DEALER" || party.kind === "DISTRIBUTOR") && !isNewPartner ? partner?.stateCode || (partner?.gstin || "").slice(0, 2) : /^\d{2}/.test(party.gstin) ? party.gstin.slice(0, 2) : party.stateCode;
 
   const setLine = (i: number, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const pickModel = (i: number, id: string) => {
@@ -138,7 +142,8 @@ export function QuotationForm({ initial }: { initial?: any }) {
         date,
         validUntil,
         priceList,
-        party,
+        // a new dealer / distributor (not in the system yet) is sent as typed, with no record id
+        party: { ...party, refId: party.refId === NEW ? "" : party.refId },
         lines: lines.map((l) => ({ kind: l.kind, modelId: l.modelId || undefined, itemId: l.itemId || undefined, description: l.description, spec: l.spec || undefined, hsn: l.hsn, unit: l.unit, qty: num(l.qty), rateRupees: num(l.rate), discountRupees: num(l.discount), gstRate: num(l.gstRate), nonGst: l.nonGst })),
         extras: extras.filter((e) => e.label.trim() || e.amount).map((e) => ({ label: e.label, amountRupees: num(e.amount) })),
         subject,
@@ -169,8 +174,8 @@ export function QuotationForm({ initial }: { initial?: any }) {
             <Label>To</Label>
             <select id="q-kind" className="field" value={party.kind} onChange={(e) => changeKind(e.target.value)}>
               <option value="CUSTOMER">Customer (retail)</option>
-              {o.dealers.length > 0 && <option value="DEALER">Our dealer</option>}
-              {o.distributors.length > 0 && <option value="DISTRIBUTOR">Our distributor</option>}
+              <option value="DEALER">Dealer (ours, or a new one)</option>
+              <option value="DISTRIBUTOR">Distributor (ours, or a new one)</option>
               <option value="BUSINESS">Other business (fleet, company, institution)</option>
             </select>
           </div>
@@ -187,6 +192,7 @@ export function QuotationForm({ initial }: { initial?: any }) {
               <Label>{party.kind === "DEALER" ? "Dealer" : "Distributor"}</Label>
               <select id="q-partner" className="field" value={party.refId} onChange={(e) => setParty({ ...party, refId: e.target.value })}>
                 <option value="">Choose…</option>
+                <option value={NEW}>➕ New {party.kind === "DEALER" ? "dealer" : "distributor"} — not in the system yet</option>
                 {partnerList.map((d: any) => (
                   <option key={d._id} value={d._id}>
                     {d.name} · {d.dealerCode || d.distributorCode} · {d.city}
@@ -198,21 +204,27 @@ export function QuotationForm({ initial }: { initial?: any }) {
                   {partner.ownerName} · {partner.phone} · GSTIN {partner.gstin || "—"} · {STATE_NAMES[buyerState] || buyerState}
                 </p>
               )}
+              {isNewPartner && (
+                <p className="text-xs text-slate-500" id="q-new-partner-note">
+                  Type their details below. No {party.kind === "DEALER" ? "dealer" : "distributor"} record is made — once they join (or to give the quote to another one), open the quotation and use “Move to {party.kind === "DEALER" ? "dealer" : "distributor"}”.
+                </p>
+              )}
             </div>
-          ) : (
+          ) : null}
+          {(!isPartner || isNewPartner) && (
             <>
               <div className="space-y-1.5">
-                <Label>{party.kind === "CUSTOMER" ? "Customer name" : "Business name"}</Label>
-                <Input id="q-name" value={party.name} onChange={(e) => setParty({ ...party, name: e.target.value })} placeholder={party.kind === "CUSTOMER" ? "e.g. Anupam Ghosh" : "e.g. Green Fleet Pvt Ltd"} />
+                <Label>{party.kind === "CUSTOMER" ? "Customer name" : isPartner ? "Firm / shop name" : "Business name"}</Label>
+                <Input id="q-name" value={party.name} onChange={(e) => setParty({ ...party, name: e.target.value })} placeholder={party.kind === "CUSTOMER" ? "e.g. Anupam Ghosh" : isPartner ? "e.g. Maa Tara Motors" : "e.g. Green Fleet Pvt Ltd"} />
               </div>
-              {party.kind === "BUSINESS" && (
+              {(party.kind === "BUSINESS" || isPartner) && (
                 <div className="space-y-1.5">
                   <Label>Contact person</Label>
                   <Input id="q-contact" value={party.contactPerson} onChange={(e) => setParty({ ...party, contactPerson: e.target.value })} placeholder="optional" />
                 </div>
               )}
               <div className="space-y-1.5">
-                <Label>Phone {party.kind === "CUSTOMER" ? "" : "(optional)"}</Label>
+                <Label>Phone {party.kind === "CUSTOMER" || isPartner ? "" : "(optional)"}</Label>
                 <Input id="q-phone" inputMode="numeric" maxLength={10} value={party.phone} onChange={(e) => setParty({ ...party, phone: e.target.value.replace(/\D/g, "") })} placeholder="10-digit mobile" />
               </div>
               <div className="space-y-1.5">
@@ -225,7 +237,7 @@ export function QuotationForm({ initial }: { initial?: any }) {
               </div>
               <div className="space-y-1.5">
                 <Label>GSTIN (optional)</Label>
-                <Input id="q-gstin" maxLength={15} value={party.gstin} onChange={(e) => setParty({ ...party, gstin: e.target.value.toUpperCase() })} placeholder="for a business buyer" />
+                <Input id="q-gstin" maxLength={15} value={party.gstin} onChange={(e) => setParty({ ...party, gstin: e.target.value.toUpperCase() })} placeholder={isPartner ? "if they have one" : "for a business buyer"} />
               </div>
               <div className="space-y-1.5">
                 <Label>State (place of supply)</Label>

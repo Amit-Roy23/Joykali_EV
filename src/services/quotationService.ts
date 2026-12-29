@@ -97,8 +97,10 @@ async function build(input: QuoteInput) {
   const p = input.party || ({} as QuoteInput["party"]);
   if (!["CUSTOMER", "DEALER", "DISTRIBUTOR", "BUSINESS"].includes(p.kind)) throw new QuoteError("Choose who the quotation is for");
   const party: any = { kind: p.kind, ref: null, name: String(p.name || "").trim(), contactPerson: String(p.contactPerson || "").trim(), phone: String(p.phone || "").replace(/\D/g, ""), email: String(p.email || "").trim(), address: String(p.address || "").trim(), gstin: String(p.gstin || "").toUpperCase().trim(), stateCode: String(p.stateCode || "") };
-  if (p.kind === "DEALER" || p.kind === "DISTRIBUTOR") {
-    if (!p.refId || !mongoose.isValidObjectId(p.refId)) throw new QuoteError(`Choose the ${p.kind.toLowerCase()}`);
+  // a dealer / distributor quote can go to someone not yet in the system (a prospect): typed in,
+  // and later moved onto the dealer record with "Move to dealer"
+  if ((p.kind === "DEALER" || p.kind === "DISTRIBUTOR") && p.refId) {
+    if (!mongoose.isValidObjectId(p.refId)) throw new QuoteError(`Choose the ${p.kind.toLowerCase()}`);
     const d: any = p.kind === "DEALER" ? await Dealer.findById(p.refId).lean() : await Distributor.findById(p.refId).lean();
     if (!d) throw new QuoteError(`${p.kind === "DEALER" ? "Dealer" : "Distributor"} not found`, 404);
     Object.assign(party, { ref: d._id, name: d.name, contactPerson: party.contactPerson || d.ownerName || "", phone: party.phone || d.phone || "", email: party.email || d.email || "", address: party.address || [d.address, d.city, d.pincode].filter(Boolean).join(", "), gstin: d.gstin || "", stateCode: d.stateCode || (d.gstin ? String(d.gstin).slice(0, 2) : "") });
@@ -106,6 +108,7 @@ async function build(input: QuoteInput) {
   if (party.name.length < 2) throw new QuoteError("Enter the name the quotation is addressed to");
   if (party.phone && !/^\d{10}$/.test(party.phone)) throw new QuoteError("Phone must be 10 digits");
   if (p.kind === "CUSTOMER" && !party.phone) throw new QuoteError("Enter the customer's 10-digit phone");
+  if ((p.kind === "DEALER" || p.kind === "DISTRIBUTOR") && !party.ref && !party.phone) throw new QuoteError(`Enter the new ${p.kind.toLowerCase()}'s 10-digit phone`);
   if (party.email && !/^\S+@\S+\.\S+$/.test(party.email)) throw new QuoteError("Email does not look right");
   if (party.gstin) {
     if (!GSTIN.test(party.gstin)) throw new QuoteError("GSTIN does not look right (15 characters, e.g. 19ABCDE1234F1Z5)");
@@ -199,8 +202,9 @@ export async function getQuotation(user: JWTPayload, id: string) {
   return out;
 }
 
-export async function listQuotations(user: JWTPayload, opts: { status?: string; q?: string } = {}) {
+export async function listQuotations(user: JWTPayload, opts: { status?: string; q?: string; partyRef?: string } = {}) {
   const f: any = { ...(await scope(user)) };
+  if (opts.partyRef && mongoose.isValidObjectId(opts.partyRef)) f["party.ref"] = oid(opts.partyRef);
   const today = todayIst();
   if (opts.status === "EXPIRED") Object.assign(f, { status: { $in: ["DRAFT", "SENT"] }, validUntil: { $lt: today } });
   // open = still to be won: draft / sent and valid, or accepted and not yet made into a sale
@@ -210,7 +214,7 @@ export async function listQuotations(user: JWTPayload, opts: { status?: string; 
     const rx = new RegExp(opts.q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     f.$or = [{ code: rx }, { "party.name": rx }, { "party.phone": rx }];
   }
-  const rows = await Quotation.find(f).select("code revision date validUntil party.name party.kind party.phone total status byName lines.description convertedRef createdAt").sort({ createdAt: -1 }).limit(300).lean();
+  const rows = await Quotation.find(f).select("code revision date validUntil party.name party.kind party.ref party.phone total status byName lines.description convertedRef createdAt").sort({ createdAt: -1 }).limit(300).lean();
   return rows.map(view);
 }
 
@@ -245,6 +249,66 @@ export async function setQuotationStatus(user: JWTPayload, id: string, input: { 
   q.history.push({ status: mv.to, at: new Date(), by: oid(user.userId), byName: user.name, note: note || input.ref || "" });
   await q.save();
   await logAudit({ user, action: "UPDATE", resource: "QUOTATION", resourceId: String(q._id), after: { code: q.code, status: mv.to, note } });
+  return view(q);
+}
+
+/**
+ * Move a quotation onto a dealer / distributor record — e.g. it was made for a prospect (or a
+ * customer / business) who has now become, or belongs with, that dealer. The party takes the
+ * dealer's name, GSTIN and state, so CGST+SGST / IGST is worked out again; the rates stay as quoted
+ * unless `reprice` (draft only) puts the dealer / distributor list prices on the vehicle and item
+ * lines. Who it was for before is kept in `movedFrom` and the history.
+ */
+export async function moveQuotation(user: JWTPayload, id: string, input: { kind?: string; refId?: string; reprice?: boolean }) {
+  const q: any = await loadVisible(user, id);
+  await assertCanChange(user, q);
+  const kind = input.kind === "DISTRIBUTOR" ? "DISTRIBUTOR" : "DEALER";
+  if (!(await hasPermission(user.role, kind === "DEALER" ? "dealer.view" : "distributor.view"))) throw new QuoteError(`You cannot see the ${kind.toLowerCase()} list`, 403);
+  if (["CONVERTED", "CANCELLED"].includes(q.status)) throw new QuoteError(`A ${q.status.toLowerCase()} quotation cannot be moved — use “Copy as new”`, 409);
+  if (!input.refId || !mongoose.isValidObjectId(input.refId)) throw new QuoteError(`Choose the ${kind.toLowerCase()}`);
+  const d: any = kind === "DEALER" ? await Dealer.findById(input.refId).lean() : await Distributor.findById(input.refId).lean();
+  if (!d) throw new QuoteError(`${kind === "DEALER" ? "Dealer" : "Distributor"} not found`, 404);
+  if (q.party.kind === kind && same(q.party.ref, d._id)) throw new QuoteError(`This quotation is already for ${d.name}`, 409);
+  if (input.reprice && q.status !== "DRAFT") throw new QuoteError("Prices can be changed on a draft only — move it as quoted, then use “Revise” for new prices", 409);
+  const company = await loadCompany();
+  const before = q.party.toObject ? q.party.toObject() : { ...q.party };
+  const party = {
+    kind,
+    ref: d._id,
+    name: d.name,
+    contactPerson: d.ownerName || before.contactPerson || "",
+    phone: d.phone || before.phone || "",
+    email: d.email || before.email || "",
+    address: [d.address, d.city, d.pincode].filter(Boolean).join(", ") || before.address || "",
+    gstin: d.gstin || "",
+    stateCode: d.stateCode || (d.gstin ? String(d.gstin).slice(0, 2) : "") || before.stateCode || company.stateCode,
+  };
+  let lines = q.lines.map((l: any) => (l.toObject ? l.toObject() : { ...l }));
+  if (input.reprice) {
+    const mIds = lines.filter((l: any) => l.kind === "MODEL" && l.model).map((l: any) => l.model);
+    const iIds = lines.filter((l: any) => l.kind === "ITEM" && l.item).map((l: any) => l.item);
+    const [models, items] = await Promise.all([VehicleModel.find({ _id: { $in: mIds } }).lean(), Item.find({ _id: { $in: iIds } }).lean()]);
+    const list = (m: any) => (kind === "DISTRIBUTOR" ? m.distributorPrice || m.dealerPrice || m.sellingPrice : m.dealerPrice || m.sellingPrice) || 0;
+    lines = lines.map((l: any) => {
+      const m: any = l.kind === "MODEL" ? models.find((x: any) => same(x._id, l.model)) : l.kind === "ITEM" ? items.find((x: any) => same(x._id, l.item)) : null;
+      return m && list(m) > 0 ? { ...l, rate: list(m), discount: 0 } : l;
+    });
+    q.priceList = kind;
+  }
+  let t;
+  try {
+    t = quoteTotals(lines, (q.extras || []).map((e: any) => ({ label: e.label, amount: e.amount })), company.stateCode, party.stateCode);
+  } catch (e: any) {
+    throw new QuoteError(e.message);
+  }
+  q.party = party;
+  q.lines = lines.map((l: any, i: number) => ({ ...l, ...t.rows[i] }));
+  Object.assign(q, { extras: t.extras, interState: t.interState, taxable: t.taxable, tax: t.tax, extrasTotal: t.extrasTotal, total: t.total });
+  q.movedFrom = [...(q.movedFrom || []), { kind: before.kind, ref: before.ref || null, name: before.name, phone: before.phone || "", at: new Date(), byName: user.name }];
+  const note = `Moved to ${kind === "DEALER" ? "dealer" : "distributor"} ${d.name}${d.dealerCode || d.code ? ` (${d.dealerCode || d.code})` : ""} — was for ${before.name}${input.reprice ? "; repriced at the " + kind.toLowerCase() + " price list" : ""}`;
+  q.history.push({ status: "MOVED", at: new Date(), by: oid(user.userId), byName: user.name, note });
+  await q.save();
+  await logAudit({ user, action: "UPDATE", resource: "QUOTATION", resourceId: String(q._id), before: { party: before.name, kind: before.kind }, after: { code: q.code, party: d.name, kind, total: t.total } });
   return view(q);
 }
 
