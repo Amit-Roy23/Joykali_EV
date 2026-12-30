@@ -29,8 +29,9 @@ import { logAudit } from "@/lib/audit";
 import { hasPermission } from "@/lib/rbac";
 import { rupeesToPaise } from "@/lib/money";
 import { periodOf } from "@/lib/period";
-import { generateFyCode, generateItemCode } from "@/lib/codeGenerator";
+import { generateFyCode, generateItemCode, tempSerialTag } from "@/lib/codeGenerator";
 import { canOperate, mainWarehouse } from "./warehouseService";
+import { isTempSerial, TEMP_SERIAL_RE } from "@/lib/vehicleNo";
 
 export class ItemError extends Error {
   status: number;
@@ -80,6 +81,10 @@ export interface MoveInput {
   vehicle?: any;
   /** Incoming serial that may already exist as sold / returned (customer battery). */
   allowReturning?: boolean;
+  /** Incoming (purchase / opening stock): serials may be fewer than the quantity — the rest get TBA tags. */
+  allowUnrecorded?: boolean;
+  /** Outgoing on a sale: every serial must be a real one (a TBA tag is not accepted). */
+  realSerials?: boolean;
 }
 
 function cleanSerials(list: string[] | undefined) {
@@ -96,6 +101,14 @@ export async function moveStock(session: Session, user: JWTPayload | null, m: Mo
   const condition: StockCondition = m.condition || "GOOD";
   const item = m.item;
   const serials = item.serialTracked ? cleanSerials(m.serials) : [];
+  // typed serials (opening stock) cannot be TBA tags; tags already given (purchase, transfers) move as they are
+  if (item.serialTracked && qty > 0 && m.allowUnrecorded && serials.some((sn) => /^TBA-/.test(sn))) {
+    throw new ItemError(`${item.name}: leave a serial number out instead of typing a TBA tag — the system gives the tags`);
+  }
+  if (item.serialTracked && qty > 0 && m.allowUnrecorded && serials.length < qty) {
+    // units that came without their serial numbers get temporary tags (the real number is typed when sold)
+    while (serials.length < qty) serials.push(await tempSerialTag(session));
+  }
   if (item.serialTracked && serials.length !== Math.abs(qty)) {
     throw new ItemError(`${item.name}: enter ${Math.abs(qty)} serial number(s) — one for each unit (${serials.length} given)`);
   }
@@ -116,11 +129,23 @@ export async function moveStock(session: Session, user: JWTPayload | null, m: Mo
       );
     }
     for (const sn of serials) {
-      const u = await ItemSerial.findOneAndUpdate(
+      if (m.realSerials && isTempSerial(sn)) {
+        throw new ItemError(`${item.name}: ${sn} has no serial number yet — type the real serial number of the unit being sold`);
+      }
+      const out = { status: m.outStatus || "SOLD", warehouse: null, lastReference: m.reference || "" };
+      let u = await ItemSerial.findOneAndUpdate(
         { item: item._id, serialNo: sn, status: "IN_STOCK", warehouse: wh, condition },
-        { $set: { status: m.outStatus || "SOLD", warehouse: null, lastReference: m.reference || "" } },
+        { $set: out },
         { new: true, session: S(session) }
       );
+      // a serial not recorded yet: it is one of the units that came in without a serial (TBA tag)
+      if (!u && !/^TBA-/.test(sn) && !(await ItemSerial.exists({ item: item._id, serialNo: sn }).session(S(session)))) {
+        u = await ItemSerial.findOneAndUpdate(
+          { item: item._id, serialNo: TEMP_SERIAL_RE, status: "IN_STOCK", warehouse: wh, condition },
+          { $set: { ...out, serialNo: sn } },
+          { new: true, sort: { createdAt: 1 }, session: S(session) }
+        );
+      }
       if (!u) throw new ItemError(`${item.name}: serial ${sn} is not in ${condition === "GOOD" ? "good " : `${condition.toLowerCase()} `}stock at this warehouse`, 409);
     }
   } else {
@@ -591,6 +616,8 @@ export async function moveLines(session: Session, user: JWTPayload, lines: IItem
       unitCost: l.unitCost,
       at,
       outStatus: "SOLD",
+      // the invoice carries the real serial numbers
+      realSerials: dir === "OUT",
       source: "SALE_CANCEL",
     });
   }
@@ -993,8 +1020,9 @@ export async function removeBattery(user: JWTPayload, input: RemoveBatteryInput,
     if (!wh) throw new ItemError("Warehouse not found", 404);
     const model: any = vehicle.model;
     const item = await batteryItemFor(model?._id || vehicle.model, input.batteryItemId, session);
-    const serialNo = item.serialTracked ? String(vehicle.batteryNumber || "").trim().toUpperCase() : "";
-    if (item.serialTracked && !serialNo) throw new ItemError("This vehicle has no battery number to put into stock");
+    // the battery number is optional on a vehicle: one never recorded goes into stock on a TBA tag
+    // (its real serial is typed when it is sold)
+    const serialNo = item.serialTracked ? String(vehicle.batteryNumber || "").trim().toUpperCase() || (await tempSerialTag(session)) : "";
     const condition = input.condition === "DEFECTIVE" ? "DEFECTIVE" : "GOOD";
     const at = opts.at || new Date();
     const reasonText = BATTERY_REMOVAL_REASONS[input.reason];

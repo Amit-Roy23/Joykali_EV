@@ -2,9 +2,9 @@ import { handle } from "@/lib/route";
 import { errorResponse } from "@/lib/apiHelper";
 import { hasPermission } from "@/lib/rbac";
 import { cancelPartnerCreditNote, cancelPartnerDebitNote, creditNoteRegister, issuePartnerCreditNote, issuePartnerDebitNote, PARTNER_CN_REASONS, PARTNER_DN_REASONS } from "@/services/creditNoteService";
-import { cancelSupplierEntry, recordSupplierCreditNote, recordSupplierDebitNote, SUPPLIER_CN_REASONS, SUPPLIER_DN_REASONS } from "@/services/supplierService";
+import { cancelSupplierEntry, recordSupplierCreditNote, recordSupplierDebitNote, recordSupplierDebitNoteIn, SUPPLIER_CN_REASONS, SUPPLIER_DN_IN_REASONS, SUPPLIER_DN_REASONS } from "@/services/supplierService";
 
-const REASONS = { partner: PARTNER_CN_REASONS, supplier: SUPPLIER_CN_REASONS, partnerDebit: PARTNER_DN_REASONS, supplierDebit: SUPPLIER_DN_REASONS };
+const REASONS = { partner: PARTNER_CN_REASONS, supplier: SUPPLIER_CN_REASONS, partnerDebit: PARTNER_DN_REASONS, supplierDebit: SUPPLIER_DN_REASONS, supplierDebitIn: SUPPLIER_DN_IN_REASONS };
 
 /** Credit & debit notes: given to / raised on dealers and distributors, received from / raised on suppliers. ?from=&to= */
 export const GET = handle(async ({ req, user }) => {
@@ -23,11 +23,12 @@ export const GET = handle(async ({ req, user }) => {
 /**
  * { side: "partner", partyType, partyId, ... } gives a credit note; { side: "supplier", supplierId, supplierRef, ... } records one received.
  * kind: "DEBIT" raises a debit note instead (on the partner, or on the supplier).
+ * kind: "DEBIT_IN" (supplier side) records a debit note the supplier sent us: we owe more.
  */
 export const POST = handle(async ({ req, user }) => {
   const b = await req.json();
   const debit = b.kind === "DEBIT";
-  if (b.side === "supplier") return debit ? recordSupplierDebitNote(user, b) : recordSupplierCreditNote(user, b);
+  if (b.side === "supplier") return b.kind === "DEBIT_IN" ? recordSupplierDebitNoteIn(user, b) : debit ? recordSupplierDebitNote(user, b) : recordSupplierCreditNote(user, b);
   return debit ? issuePartnerDebitNote(user, b) : issuePartnerCreditNote(user, b);
 }, undefined, "Failed to save the note");
 

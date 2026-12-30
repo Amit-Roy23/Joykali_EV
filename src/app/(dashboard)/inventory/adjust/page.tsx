@@ -297,7 +297,7 @@ function OpeningItemsTab({ warehouses, onDone }: { warehouses: any[]; onDone: (m
                 <Trash2 className="h-4 w-4" />
               </Button>
               {it?.serialTracked && (
-                <Input className="sm:col-span-4" placeholder={`Serial numbers (${l.qty || 0}), separated by space or comma`} value={l.serials} onChange={(e) => set(i, { serials: e.target.value })} />
+                <Input className="sm:col-span-4" placeholder={`Serial numbers (optional, up to ${l.qty || 0}) — units without one get a TBA tag`} value={l.serials} onChange={(e) => set(i, { serials: e.target.value })} />
               )}
             </div>
           );
@@ -342,8 +342,8 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
     if (m && !cost) setCost(String((m.purchasePrice || 0) / 100 || ""));
   };
   const set = (i: number, k: string, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: k === "color" ? v : v.toUpperCase() } : r)));
-  // a row counts once anything is typed in it; its chassis number is then required
-  const filled = rows.filter((r) => r.chassisNumber.trim() || r.motorNumber.trim() || r.batteryNumber.trim() || r.chargerNumber.trim() || r.color.trim());
+  // every row is one vehicle, even a blank one: numbers are optional (no chassis = a TBA tag until it is entered)
+  const filled = rows;
 
   const save = async () => {
     setBusy(true);
@@ -361,7 +361,7 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
 
   return (
     <Card className="space-y-4 p-4 sm:p-5">
-      <p className="text-sm text-slate-600">Vehicles already in the warehouse before using the software (no supplier invoice to enter). One model at a time. The cost per vehicle (without GST) is used for stock value and profit. The chassis number is required for each vehicle; motor, battery, charger numbers and colour are optional.</p>
+      <p className="text-sm text-slate-600">Vehicles already in the warehouse before using the software (no supplier invoice to enter). One model at a time. The cost per vehicle (without GST) is used for stock value and profit. Every row is one vehicle. Chassis, motor, battery, charger numbers and colour are optional — a vehicle without its chassis number gets a temporary TBA tag; the chassis number is needed before it is sold.</p>
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="space-y-1.5">
           <Label>Warehouse</Label>
@@ -390,7 +390,7 @@ function OpeningVehiclesTab({ warehouses, onDone }: { warehouses: any[]; onDone:
       <div className="space-y-2">
         {rows.map((r, i) => (
           <div key={i} className="grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
-            <Input placeholder="Chassis no. *" value={r.chassisNumber} onChange={(e) => set(i, "chassisNumber", e.target.value)} />
+            <Input placeholder="Chassis no. (optional)" value={r.chassisNumber} onChange={(e) => set(i, "chassisNumber", e.target.value)} />
             <Input placeholder="Motor no. (optional)" value={r.motorNumber} onChange={(e) => set(i, "motorNumber", e.target.value)} />
             <Input placeholder="Battery no. (optional)" value={r.batteryNumber} onChange={(e) => set(i, "batteryNumber", e.target.value)} />
             <Input placeholder="Charger no. (optional)" value={r.chargerNumber} onChange={(e) => set(i, "chargerNumber", e.target.value)} />

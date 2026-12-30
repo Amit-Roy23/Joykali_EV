@@ -46,18 +46,23 @@ async function supplierOf(id: string) {
   return s;
 }
 
-/** Unpaid bills of a supplier, oldest first: opening balance, then purchases by invoice date. */
+/** entry types that add to what we owe (paid like a bill) */
+const OWED = ["OPENING", "DEBIT_NOTE_IN"];
+
+/** Unpaid bills of a supplier, oldest first: opening balance, then purchases and the supplier's debit notes by date. */
 async function unpaidBills(supplierId: any, session?: any) {
   const [openings, purchases] = await Promise.all([
-    SupplierEntry.find({ supplier: supplierId, type: "OPENING", status: "ACTIVE" }).session(session ?? null),
+    SupplierEntry.find({ supplier: supplierId, type: { $in: OWED }, status: "ACTIVE" }).session(session ?? null),
     Purchase.find({ supplier: supplierId, paymentStatus: { $ne: "PAID" } })
       .sort({ invoiceDate: 1, createdAt: 1 })
       .session(session ?? null),
   ]);
   return [
-    ...openings.filter((o: any) => o.amount - (o.settled || 0) > 0).map((o: any) => ({ kind: "OPENING" as const, doc: o, date: o.date, due: o.amount - (o.settled || 0) })),
+    ...openings
+      .filter((o: any) => o.amount - (o.settled || 0) > 0)
+      .map((o: any) => ({ kind: (o.type === "OPENING" ? "OPENING" : "NOTE") as "OPENING" | "NOTE", doc: o, date: o.date, due: o.amount - (o.settled || 0) })),
     ...purchases.map((p: any) => ({ kind: "PURCHASE" as const, doc: p, date: istDay(p.invoiceDate), due: p.totalAmount - paidOn(p) })).filter((b) => b.due > 0),
-  ].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "OPENING" ? -1 : 1) || a.date.localeCompare(b.date));
+  ].sort((a, b) => (a.kind === "OPENING" ? 0 : 1) - (b.kind === "OPENING" ? 0 : 1) || a.date.localeCompare(b.date));
 }
 
 /** Set what is left of a payment / credit note against unpaid bills (a chosen bill first). */
@@ -70,7 +75,7 @@ async function allocate(entry: any, session: any, preferPurchase?: string | null
   for (const b of bills) {
     if (left <= 0) break;
     const amt = Math.min(left, b.due);
-    if (b.kind === "OPENING") {
+    if (b.kind === "OPENING" || b.kind === "NOTE") {
       b.doc.settled = (b.doc.settled || 0) + amt;
       await b.doc.save({ session });
       entry.allocations.push({ opening: b.doc._id, amount: amt });
@@ -306,6 +311,47 @@ export async function recordSupplierDebitNote(user: JWTPayload, input: SupplierD
 }
 
 /* ------------------------------------------------------------------ */
+/* Debit notes the supplier sends us                                   */
+/* ------------------------------------------------------------------ */
+
+export const SUPPLIER_DN_IN_REASONS = ["Rate difference — billed short", "Price increase", "Freight / transport charges", "Loading / packing charges", "Interest on late payment", "Other charges", "Other"];
+
+/**
+ * A debit note the supplier sent us (their document, their number): it adds to what we owe, like a
+ * small bill. Advances and unused credit notes are set against it at once; later payments pay it
+ * oldest first with the bills. Its GST is input tax we can claim.
+ */
+export async function recordSupplierDebitNoteIn(user: JWTPayload, input: SupplierDebitNoteInput) {
+  await canManage(user);
+  const supplier = await supplierOf(input.supplierId);
+  const date = input.date || today();
+  if (!YMD.test(date) || date > today()) throw new SupplierError("Choose the date on the supplier's debit note (not in the future)");
+  const supplierRef = String(input.supplierRef || "").trim().toUpperCase();
+  if (supplierRef.length < 2) throw new SupplierError("Enter the supplier's debit note number");
+  const { amount, gst, nonGst } = noteAmounts(input, "debit note");
+  if (!SUPPLIER_DN_IN_REASONS.includes(input.reason)) throw new SupplierError("Choose what the supplier's debit note is for");
+  const narration = String(input.narration || "").trim();
+  if (input.reason === "Other" && narration.length < 3) throw new SupplierError("Write what the debit note is for");
+  const dup = await SupplierEntry.exists({ supplier: supplier._id, type: "DEBIT_NOTE_IN", supplierRef, status: "ACTIVE" });
+  if (dup) throw new SupplierError(`Debit note ${supplierRef} from ${supplier.name} is already entered`, 409);
+  const purchase = await billFor(input.purchaseId, input.supplierId, date, "debit note");
+  const code = await generateFyCode("SUPPLIER_DN_IN", new Date(`${date}T12:00:00+05:30`));
+  const entry = await withTransaction(async (session) => {
+    const [e] = await SupplierEntry.create(
+      [{ code, supplier: supplier._id, type: "DEBIT_NOTE_IN", date, amount, gstAmount: gst, nonGst, supplierRef, reason: input.reason, purchase: purchase?._id || null, narration: narration || undefined, allocations: [], settled: 0, createdBy: oid(user.userId), byName: user.name }],
+      { session }
+    );
+    // an advance / unused credit note already with the supplier pays it now
+    await settleSupplier(supplier._id, session);
+    return e;
+  });
+  const fresh: any = await SupplierEntry.findById(entry._id).lean();
+  const due = fresh.amount - (fresh.settled || 0);
+  await logAudit({ user, action: "CREATE", resource: "DEBIT_NOTE", resourceId: String(entry._id), after: { code, from: "SUPPLIER", supplier: supplier.name, supplierRef, amount, gst, reason: input.reason, against: purchase?.purchaseCode, due } });
+  return { entry: fresh, due, paidFromAdvance: fresh.settled || 0 };
+}
+
+/* ------------------------------------------------------------------ */
 /* On account <-> set against bills                                    */
 /* ------------------------------------------------------------------ */
 
@@ -399,6 +445,15 @@ export async function cancelSupplierEntry(user: JWTPayload, id: string, reason: 
     const e: any = await SupplierEntry.findById(id).session(session ?? null);
     if (!e || e.type === "OPENING") throw new SupplierError("Entry not found", 404);
     if (e.status === "CANCELLED") throw new SupplierError("Already cancelled");
+    if (e.type === "DEBIT_NOTE_IN") {
+      // payments / notes set against the supplier's debit note go back to unused (then onto other bills)
+      const users: any[] = await SupplierEntry.find({ "allocations.opening": e._id }).session(session ?? null);
+      for (const u of users) {
+        u.allocations = u.allocations.filter((a: any) => String(a.opening || "") !== String(e._id));
+        await u.save({ session });
+      }
+      e.settled = 0;
+    }
     await unallocate(e, session);
     e.status = "CANCELLED";
     e.cancelReason = String(reason).trim();
@@ -407,7 +462,7 @@ export async function cancelSupplierEntry(user: JWTPayload, id: string, reason: 
     await settleSupplier(e.supplier, session);
     return e;
   });
-  await logAudit({ user, action: "CANCEL", resource: out.type === "PAYMENT" ? "SUPPLIER_PAYMENT" : out.type === "DEBIT_NOTE" ? "DEBIT_NOTE" : "CREDIT_NOTE", resourceId: id, after: { code: out.code, amount: out.amount, reason } });
+  await logAudit({ user, action: "CANCEL", resource: out.type === "PAYMENT" ? "SUPPLIER_PAYMENT" : out.type.startsWith("DEBIT_NOTE") ? "DEBIT_NOTE" : "CREDIT_NOTE", resourceId: id, after: { code: out.code, type: out.type, amount: out.amount, reason } });
   return out;
 }
 
@@ -430,8 +485,10 @@ export async function supplierStatement(supplierId: string, from?: string, to?: 
     if (e.type === "OPENING") rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "OPENING", reference: e.code, detail: e.narration || "Owed before the software", credit: e.amount, debit: 0, id: String(e._id) });
     else if (e.type === "PAYMENT")
       rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "PAYMENT", reference: e.code, detail: `${e.mode}${e.utr ? ` ${e.utr}` : ""} · ${acctName.get(String(e.account)) || ""}${e.narration ? ` · ${e.narration}` : ""}`, debit: e.amount, credit: 0, unused: e.amount - used(e), setAgainst: used(e), onAccount: !!e.onAccount, id: String(e._id) });
+    else if (e.type === "DEBIT_NOTE_IN")
+      rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "DEBIT_NOTE_IN", reference: e.code, detail: `Supplier's debit note ${e.supplierRef} · ${e.reason}${e.narration ? ` · ${e.narration}` : ""}`, credit: e.amount, debit: 0, gst: e.gstAmount || 0, due: e.amount - (e.settled || 0), id: String(e._id) });
     else if (e.type === "DEBIT_NOTE")
-      rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "DEBIT_NOTE", reference: e.code, detail: `Our debit note · ${e.reason}${e.supplierRef ? ` · their ref ${e.supplierRef}` : ""}${e.narration ? ` · ${e.narration}` : ""}`, debit: e.amount, credit: 0, gst: e.gstAmount || 0, unused: e.amount - used(e), setAgainst: used(e), onAccount: !!e.onAccount, id: String(e._id) });
+      rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "DEBIT_NOTE", reference: e.code, detail: `Our debit note on the supplier · ${e.reason}${e.supplierRef ? ` · their ref ${e.supplierRef}` : ""}${e.narration ? ` · ${e.narration}` : ""}`, debit: e.amount, credit: 0, gst: e.gstAmount || 0, unused: e.amount - used(e), setAgainst: used(e), onAccount: !!e.onAccount, id: String(e._id) });
     else rows.push({ date: e.date, at: +new Date(e.createdAt), kind: "CREDIT_NOTE", reference: e.code, detail: `CN ${e.supplierRef} · ${e.reason}${e.narration ? ` · ${e.narration}` : ""}`, debit: e.amount, credit: 0, gst: e.gstAmount || 0, unused: e.amount - used(e), setAgainst: used(e), onAccount: !!e.onAccount, id: String(e._id) });
   }
   for (const p of purchases as any[]) {
@@ -446,7 +503,7 @@ export async function supplierStatement(supplierId: string, from?: string, to?: 
   const opening = from ? rows.filter((r) => r.date < from).at(-1)?.balance || 0 : 0;
   const shown = rows.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
   const sum = (k: string, kinds: string[]) => rows.filter((r) => kinds.includes(r.kind)).reduce((s, r) => s + r[k], 0);
-  const unusedOf = (pred: (e: any) => boolean) => (entries as any[]).filter((e) => e.type !== "OPENING" && pred(e)).reduce((s, e) => s + Math.max(0, e.amount - used(e)), 0);
+  const unusedOf = (pred: (e: any) => boolean) => (entries as any[]).filter((e) => !OWED.includes(e.type) && pred(e)).reduce((s, e) => s + Math.max(0, e.amount - used(e)), 0);
   const advance = unusedOf(() => true);
   const onAccount = unusedOf((e) => !!e.onAccount);
   return {
@@ -454,7 +511,7 @@ export async function supplierStatement(supplierId: string, from?: string, to?: 
     opening,
     rows: shown,
     // advance = everything paid / noted but not set against a bill yet (on-account part shown separately)
-    totals: { billed: sum("credit", ["BILL", "OPENING"]), paid: sum("debit", ["PAYMENT"]), creditNotes: sum("debit", ["CREDIT_NOTE"]), debitNotes: sum("debit", ["DEBIT_NOTE"]), balance: bal, advance, onAccount },
+    totals: { billed: sum("credit", ["BILL", "OPENING"]), paid: sum("debit", ["PAYMENT"]), creditNotes: sum("debit", ["CREDIT_NOTE"]), debitNotes: sum("debit", ["DEBIT_NOTE"]), debitNotesIn: sum("credit", ["DEBIT_NOTE_IN"]), balance: bal, advance, onAccount },
     unpaid: (purchases as any[])
       .filter((p) => p.paymentStatus !== "PAID")
       .map((p) => ({ _id: p._id, purchaseCode: p.purchaseCode, invoiceNumber: p.invoiceNumber, invoiceDate: istDay(p.invoiceDate), total: p.totalAmount, due: p.totalAmount - paidOn(p) }))
@@ -479,11 +536,13 @@ export async function supplierBalances() {
       const paid = directPaid + es.filter((e) => e.type === "PAYMENT").reduce((t, e) => t + e.amount, 0);
       const creditNotes = es.filter((e) => e.type === "CREDIT_NOTE").reduce((t, e) => t + e.amount, 0);
       const debitNotes = es.filter((e) => e.type === "DEBIT_NOTE").reduce((t, e) => t + e.amount, 0);
-      const advance = es.filter((e) => e.type !== "OPENING").reduce((t, e) => t + Math.max(0, e.amount - used(e)), 0);
-      const onAccount = es.filter((e) => e.type !== "OPENING" && e.onAccount).reduce((t, e) => t + Math.max(0, e.amount - used(e)), 0);
-      return { _id: s._id, name: s.name, city: s.city, gstin: s.gstin, isActive: s.isActive, bills: mine.length, billed, paid, creditNotes, debitNotes, balance: billed - paid - creditNotes - debitNotes, advance, onAccount };
+      // debit notes the supplier sent us add to what we owe
+      const debitNotesIn = es.filter((e) => e.type === "DEBIT_NOTE_IN").reduce((t, e) => t + e.amount, 0);
+      const advance = es.filter((e) => !OWED.includes(e.type)).reduce((t, e) => t + Math.max(0, e.amount - used(e)), 0);
+      const onAccount = es.filter((e) => !OWED.includes(e.type) && e.onAccount).reduce((t, e) => t + Math.max(0, e.amount - used(e)), 0);
+      return { _id: s._id, name: s.name, city: s.city, gstin: s.gstin, isActive: s.isActive, bills: mine.length, billed, paid, creditNotes, debitNotes, debitNotesIn, balance: billed + debitNotesIn - paid - creditNotes - debitNotes, advance, onAccount };
     })
-    .filter((r) => r.bills || r.billed || r.paid || r.creditNotes || r.debitNotes || r.isActive);
+    .filter((r) => r.bills || r.billed || r.paid || r.creditNotes || r.debitNotes || r.debitNotesIn || r.isActive);
 }
 
 /** Supplier payments register (newest first). */
@@ -500,12 +559,14 @@ export async function supplierPaymentRegister(q: { from?: string; to?: string; s
   };
 }
 
-/** Credit notes received from suppliers (or debit notes raised on them) for the register. */
-export async function supplierCreditNotes(q: { from?: string; to?: string }, type: "CREDIT_NOTE" | "DEBIT_NOTE" = "CREDIT_NOTE") {
+/** Credit notes received from suppliers, debit notes raised on them, or debit notes they sent us, for the register. */
+export async function supplierCreditNotes(q: { from?: string; to?: string }, type: "CREDIT_NOTE" | "DEBIT_NOTE" | "DEBIT_NOTE_IN" = "CREDIT_NOTE") {
   const f: any = { type };
   if (q.from || q.to) f.date = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
   const list = await SupplierEntry.find(f).populate("supplier", "name").populate("purchase", "purchaseCode invoiceNumber").sort({ date: -1, createdAt: -1 }).limit(500).lean();
-  return list.map((e: any) => ({ ...e, unused: e.status === "ACTIVE" ? e.amount - used(e) : 0 }));
+  return list.map((e: any) =>
+    type === "DEBIT_NOTE_IN" ? { ...e, due: e.status === "ACTIVE" ? e.amount - (e.settled || 0) : 0, unused: 0 } : { ...e, unused: e.status === "ACTIVE" ? e.amount - used(e) : 0 }
+  );
 }
 
 export type { ISupplierEntry };

@@ -297,3 +297,35 @@ are kept in memory for a few seconds), but the distance still decides how fast i
 - **Days off per person**: HR → HR setup → Pay rules → "Different days off for some staff": pick an employee and a number (0–15, half days) — e.g. 3 or 4 for a good performer. It is stored on the employee (`paidOffsPerMonth`) and puts them on fixed days off even if the company rule is different; "Company rule" clears it. The same box shows on the employee page → HR record whenever the person is on fixed days off.
 - **Quotation for a new dealer / distributor**: To = Dealer → "New dealer — not in the system yet": typed name, phone (required), address, GSTIN, state; no dealer record is made (`party.ref` null, shown as "new").
 - **Move to dealer** (quotation page, any status except converted / cancelled): puts the quote on a dealer / distributor record — name, GSTIN, state from the master, GST split worked out again, rates kept (a draft may take the dealer price list). Earlier parties are kept in `movedFrom` and the history (MOVED). Works for customer and business quotes too. A dealer's page has a "Quotations" button (`/sales/quotations?party=<id>`).
+
+## Chassis / battery numbers optional at intake, required at sale; invoice description; add vehicle on the sale form; supplier debit notes both ways
+
+- **Chassis number: optional on purchase and opening stock, required to sell.** A vehicle entered
+  without one gets a temporary tag **TBA-000123**; it can be counted and moved between warehouses /
+  showrooms. Before it is sold the real number is needed:
+  - *Record a Sale*: picking a vehicle marked "Chassis not entered yet" shows a **Chassis number \***
+    box — the number typed is saved on the vehicle (logged in its history) and printed on the invoice.
+  - Delivery orders to dealers / distributors cannot pick a TBA vehicle (auto-pick skips them) and a
+    partner cannot sell one — enter it first on *Inventory → vehicle → Correct details*.
+  - Opening stock: every row is one vehicle, even a blank one.
+- **Battery / charger serial numbers: optional on purchase and opening stock.** Units without one
+  get tags **TBA-S000123** (kept on the purchase line). On a sale the tags cannot be picked: the
+  serial picker says how many units have no serial and has a box to **type the real serial** —
+  that unit takes the typed number. A vehicle's battery taken out with no battery number goes into
+  stock on a tag too.
+- **Description on the invoice (required)** on *Record a Sale*, under the vehicle. It fills in from
+  the model / colour and can be changed; printed on the GST invoice under the model and shown on the
+  sale page.
+- **Add vehicle / model** button on *Record a Sale* (people with stock rights): a vehicle not in the
+  software yet — choose its model or **New model** (saved in Models & Pricing), chassis number
+  (required), other numbers optional, cost ex-GST and warehouse. It is entered as stock in hand
+  (opening stock) and picked for the invoice at once.
+- **Supplier debit notes, both directions.** *Debit note* first asks who made it:
+  - **The supplier sent us a debit note** (freight, rate difference, billed short, interest) — their
+    DN number is required; it is **added to what we owe** (like a small bill, code JKSDR), paid with
+    the bills oldest first (an advance already with them pays it at once); P&L expense line
+    "Debit notes from suppliers"; cancelling frees whatever was set against it.
+  - **We are raising a debit note on the supplier** (goods returned, short supply, billed too high)
+    — as before, it is **taken off what we owe** (JKSDN).
+  - Statement labels: "Their debit note" (we owe more column) / "Our debit note" (we owe less);
+    Accounts → Credit & debit notes has a "Debit notes from suppliers" tab.

@@ -202,11 +202,12 @@ export async function creditNoteRegister(q: { from?: string; to?: string }) {
     const { start, end } = istRange(q.from, q.to);
     f.date = { $gte: start, $lte: end };
   }
-  const [given, received, debits, supplierDebits] = await Promise.all([
+  const [given, received, debits, supplierDebits, supplierDebitsIn] = await Promise.all([
     LedgerEntry.find(f).sort({ date: -1, createdAt: -1 }).limit(500).lean(),
     supplierCreditNotes(q),
     LedgerEntry.find({ ...f, type: "DEBIT_NOTE" }).sort({ date: -1, createdAt: -1 }).limit(500).lean(),
     supplierCreditNotes(q, "DEBIT_NOTE"),
+    supplierCreditNotes(q, "DEBIT_NOTE_IN"),
   ]);
   const all = [...given, ...debits] as any[];
   const ids = (t: string) => [...new Set(all.filter((g: any) => g.partyType === t).map((g: any) => String(g.party)))].map(oid);
@@ -246,11 +247,13 @@ export async function creditNoteRegister(q: { from?: string; to?: string }) {
   const liveDebits = debitRows.filter((r) => !r.cancelled);
   const liveReceived = received.filter((r: any) => r.status === "ACTIVE");
   const liveSupplierDebits = supplierDebits.filter((r: any) => r.status === "ACTIVE");
+  const liveSupplierDebitsIn = supplierDebitsIn.filter((r: any) => r.status === "ACTIVE");
   return {
     given: givenRows,
     received,
     debitNotes: debitRows,
     supplierDebitNotes: supplierDebits,
+    supplierDebitNotesIn: supplierDebitsIn,
     totals: {
       given: live.reduce((s, r) => s + r.amount, 0),
       givenGst: live.reduce((s, r) => s + r.gst, 0),
@@ -260,6 +263,8 @@ export async function creditNoteRegister(q: { from?: string; to?: string }) {
       debitNotesGst: liveDebits.reduce((s, r) => s + r.gst, 0),
       supplierDebitNotes: liveSupplierDebits.reduce((s: number, r: any) => s + r.amount, 0),
       supplierDebitNotesGst: liveSupplierDebits.reduce((s: number, r: any) => s + (r.gstAmount || 0), 0),
+      supplierDebitNotesIn: liveSupplierDebitsIn.reduce((s: number, r: any) => s + r.amount, 0),
+      supplierDebitNotesInGst: liveSupplierDebitsIn.reduce((s: number, r: any) => s + (r.gstAmount || 0), 0),
     },
   };
 }

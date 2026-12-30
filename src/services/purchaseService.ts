@@ -5,7 +5,7 @@ import { Supplier } from "@/models/Supplier";
 import { StockMovement } from "@/models/StockMovement";
 import { Item } from "@/models/Item";
 import { Warehouse } from "@/models/Warehouse";
-import { generatePurchaseCode } from "@/lib/codeGenerator";
+import { generatePurchaseCode, tempChassisTag, tempSerialTag } from "@/lib/codeGenerator";
 import { isTempChassis } from "@/lib/vehicleNo";
 import { rupeesToPaise } from "@/lib/money";
 import { withTransaction } from "@/lib/db";
@@ -102,14 +102,15 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
     let gstAmountPaise = 0;
     const formattedLineItems = [];
 
-    // The chassis number is required for every vehicle; motor / battery / charger numbers and the colour are optional.
+    // Chassis / motor / battery / charger numbers and the colour are optional on a purchase (a vehicle
+    // without a chassis gets a TBA tag; the number is needed before it is sold). Those typed must be valid and unique.
     const allChassis: string[] = [];
     for (const [li, item] of input.lineItems.entries()) {
       if ((item.kind || "VEHICLE") === "VEHICLE" && item.vehicles) {
         for (const [ui, v] of item.vehicles.entries()) {
           const upper = String(v.chassisNumber || "").trim().toUpperCase();
-          if (!upper) throw new PurchaseError(`Line ${li + 1}, unit ${ui + 1}: enter the chassis number`);
-          if (isTempChassis(upper) || /^TBA-/.test(upper)) throw new PurchaseError(`${upper}: type the real chassis number`);
+          if (!upper) continue;
+          if (isTempChassis(upper) || /^TBA-/.test(upper)) throw new PurchaseError(`Line ${li + 1}, unit ${ui + 1}: leave the chassis blank instead of typing a TBA tag`);
           if (!/^[A-Z0-9-]{5,25}$/.test(upper)) throw new PurchaseError(`Chassis number ${upper}: 5–25 letters / numbers`);
           if (allChassis.includes(upper)) {
             throw new PurchaseError(`Duplicate chassis number in input: ${upper}`);
@@ -146,6 +147,15 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
         if (!it) throw new PurchaseError("Item not found");
         items.set(String(it._id), it);
         description = it.name;
+        if (it.serialTracked) {
+          // serial numbers are optional on a purchase: units without one get TBA tags (kept on the
+          // line so the purchase can still be removed); the real number is typed when a unit is sold
+          const typed = (line.serials || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+          if (typed.length > qty) throw new PurchaseError(`${description}: ${typed.length} serial numbers for ${qty} unit(s)`);
+          if (typed.some((x) => /^TBA-/.test(x))) throw new PurchaseError(`${description}: leave a serial number out instead of typing a TBA tag`);
+          while (typed.length < qty) typed.push(await tempSerialTag(session));
+          line.serials = typed;
+        }
       }
       const unitCostPaise = rupeesToPaise(line.unitCost);
       const lineCost = unitCostPaise * qty;
@@ -224,7 +234,7 @@ export async function createPurchase(input: CreatePurchaseInput, user: JWTPayloa
           const createdVehicleDocs = await Vehicle.create(
             [
               {
-                chassisNumber: String(v.chassisNumber || "").trim().toUpperCase(),
+                chassisNumber: String(v.chassisNumber || "").trim().toUpperCase() || (await tempChassisTag(session)),
                 motorNumber: String(v.motorNumber || "").trim().toUpperCase(),
                 batteryNumber: String(v.batteryNumber || "").trim().toUpperCase(),
                 chargerNumber: v.chargerNumber?.trim().toUpperCase(),

@@ -11,7 +11,7 @@ import { useSession } from "@/components/layout/session";
 import { api, dt, Notice, rupees, rupeesShort } from "@/components/workflow";
 import { CancelEntry, EntryUseForm, SupplierCreditNoteForm, SupplierDebitNoteForm, SupplierOpeningForm, SupplierPaymentForm } from "@/components/supplierAccounts";
 
-const KIND: Record<string, string> = { OPENING: "Opening balance", BILL: "Bill", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note" };
+const KIND: Record<string, string> = { OPENING: "Opening balance", BILL: "Bill", PAYMENT: "Payment", CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Our debit note", DEBIT_NOTE_IN: "Their debit note" };
 
 /** A supplier's account: bills, payments, credit / debit notes and what is owed now. */
 export default function SupplierAccountPage({ params }: { params: Promise<{ id: string }> }) {
@@ -73,9 +73,13 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
       {err && <Notice>{err}</Notice>}
       {msg && <Notice tone="success">{msg}</Notice>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Billed" value={rupeesShort(d.totals.billed)} sub={`${d.rows.filter((r: any) => r.kind === "BILL").length} bill(s)`} />
+        <StatCard
+          label="Billed"
+          value={rupeesShort(d.totals.billed + (d.totals.debitNotesIn || 0))}
+          sub={`${d.rows.filter((r: any) => r.kind === "BILL").length} bill(s)${d.totals.debitNotesIn ? ` · their debit notes ${rupees(d.totals.debitNotesIn)}` : ""}`}
+        />
         <StatCard label="Paid" value={rupeesShort(d.totals.paid)} tone="emerald" sub={d.totals.onAccount > 0 ? `${rupees(d.totals.onAccount)} on account` : undefined} />
-        <StatCard label="Credit / debit notes" value={rupeesShort(d.totals.creditNotes + (d.totals.debitNotes || 0))} sub={`CN ${rupees(d.totals.creditNotes)} · DN ${rupees(d.totals.debitNotes || 0)}`} tone="brand" />
+        <StatCard label="Notes — we owe less" value={rupeesShort(d.totals.creditNotes + (d.totals.debitNotes || 0))} sub={`their CN ${rupees(d.totals.creditNotes)} · our DN ${rupees(d.totals.debitNotes || 0)}`} tone="brand" />
         <StatCard
           label={d.totals.balance < 0 ? "Advance with supplier" : "Owed now"}
           value={rupeesShort(Math.abs(d.totals.balance))}
@@ -153,7 +157,7 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
               <tr key={i}>
                 <td className="whitespace-nowrap px-3 py-2">{dt(r.date)}</td>
                 <td className="px-3 py-2">
-                  <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", r.kind === "BILL" || r.kind === "OPENING" ? "bg-amber-50 text-amber-800" : r.kind === "CREDIT_NOTE" || r.kind === "DEBIT_NOTE" ? "bg-brand-50 text-brand-800" : "bg-emerald-50 text-emerald-800")}>{KIND[r.kind]}</span>
+                  <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", r.kind === "BILL" || r.kind === "OPENING" || r.kind === "DEBIT_NOTE_IN" ? "bg-amber-50 text-amber-800" : r.kind === "CREDIT_NOTE" || r.kind === "DEBIT_NOTE" ? "bg-brand-50 text-brand-800" : "bg-emerald-50 text-emerald-800")}>{KIND[r.kind]}</span>
                   {r.onAccount && <span className="ml-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800">On account</span>}
                 </td>
                 <td className="px-3 py-2">
@@ -167,17 +171,20 @@ export default function SupplierAccountPage({ params }: { params: Promise<{ id: 
                   <span className="block text-xs text-slate-500">
                     {r.detail}
                     {r.unused > 0 && !r.onAccount ? ` · ${rupees(r.unused)} not yet used` : ""}
+                    {r.kind === "DEBIT_NOTE_IN" ? (r.due > 0 ? ` · ${rupees(r.due)} still to pay` : " · paid") : ""}
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right tabular">{r.credit ? rupees(r.credit) : ""}</td>
                 <td className="px-3 py-2 text-right tabular">{r.debit ? rupees(r.debit) : ""}</td>
                 <td className={cn("px-3 py-2 text-right font-semibold tabular", r.balance < 0 && "text-sky-700")}>{r.balance < 0 ? `Adv ${rupees(-r.balance)}` : rupees(r.balance)}</td>
                 <td className="px-3 py-2 text-right">
-                  {manage && r.id && ["PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"].includes(r.kind) && (
+                  {manage && r.id && ["PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE", "DEBIT_NOTE_IN"].includes(r.kind) && (
                     <div className="flex justify-end gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => setUseOf(r)} className="whitespace-nowrap">
-                        {r.onAccount ? "Set against bills" : "Change"}
-                      </Button>
+                      {r.kind !== "DEBIT_NOTE_IN" && (
+                        <Button size="sm" variant="ghost" onClick={() => setUseOf(r)} className="whitespace-nowrap">
+                          {r.onAccount ? "Set against bills" : "Change"}
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" onClick={() => setCancel(r)}>
                         Cancel
                       </Button>

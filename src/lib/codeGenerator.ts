@@ -192,6 +192,7 @@ export const FY_SERIES = {
   SUPPLIER_PAYMENT: "JKSPY",
   SUPPLIER_CREDIT_NOTE: "JKSCN",
   SUPPLIER_DEBIT_NOTE: "JKSDN",
+  SUPPLIER_DN_IN: "JKSDR",
   SUPPLIER_OPENING: "JKSOB",
   WARRANTY_CLAIM: "JKWC",
   STAFF_NOTE: "JKSTN",
@@ -209,6 +210,12 @@ export async function generateFyCode(
   const fy = `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
   const seq = await getNextSequence(`${series}_${fy}`, session);
   return `${FY_SERIES[series]}/${fy}/${String(seq).padStart(4, "0")}`;
+}
+
+/** Temporary tag for a battery / charger unit entered without its serial number (see lib/vehicleNo). */
+export async function tempSerialTag(session?: any): Promise<string> {
+  const n = await getNextSequence("TEMP_SERIAL", session);
+  return `TBA-S${String(n).padStart(6, "0")}`;
 }
 
 /** Temporary stock tag for a vehicle entered without its chassis number (see lib/vehicleNo). */

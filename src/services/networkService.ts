@@ -29,6 +29,7 @@ import {
   generateSuperDistributorCode,
 } from "@/lib/codeGenerator";
 import { ChannelTier, creditSummary, getParty, lineValue, supplierRef, tierOf, tierPrice } from "./creditService";
+import { isTempChassis } from "@/lib/vehicleNo";
 
 export class NetworkError extends Error {
   status: number;
@@ -650,6 +651,9 @@ export async function createPartnerSale(user: JWTPayload, input: PartnerSaleInpu
     .populate("model")
     .lean();
   if (vehicles.length !== items.length) throw new NetworkError("Some vehicles are not in your stock (already sold, in transit or not yours)", 409);
+  // the chassis number is needed on every sale invoice
+  const noChassis: any = vehicles.find((v: any) => isTempChassis(v.chassisNumber));
+  if (noChassis) throw new NetworkError(`${noChassis.chassisNumber} has no chassis number yet — it is needed to sell the vehicle. Ask Joykali to enter it first.`);
   // A sale cannot be dated before the vehicle reached the seller.
   const lastMove = await StockMovement.aggregate([
     { $match: { vehicle: { $in: vehicles.map((v: any) => v._id) } } },

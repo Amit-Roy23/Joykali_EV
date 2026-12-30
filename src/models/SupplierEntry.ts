@@ -8,11 +8,13 @@ import mongoose, { Schema, Document, Model } from "mongoose";
  *  - CREDIT_NOTE: a credit note the supplier gave us (defect, short supply, rate difference, scheme)
  *  - DEBIT_NOTE: a debit note we raised on the supplier (goods returned, short supply, rate
  *    billed higher than agreed); like a credit note it reduces what we owe
+ *  - DEBIT_NOTE_IN: a debit note the supplier sent us (freight, rate difference, billed short,
+ *    interest): it adds to what we owe, like a bill, and payments are set against it
  * A payment, credit note or debit note is set against the oldest unpaid bills first (or a chosen
  * bill); what is not used yet is an advance with the supplier and is used on the next bill.
  * An entry kept "on account" is not set against any bill until Accounts chooses to.
  */
-export type SupplierEntryType = "OPENING" | "PAYMENT" | "CREDIT_NOTE" | "DEBIT_NOTE";
+export type SupplierEntryType = "OPENING" | "PAYMENT" | "CREDIT_NOTE" | "DEBIT_NOTE" | "DEBIT_NOTE_IN";
 
 export interface ISupplierAllocation {
   purchase?: mongoose.Types.ObjectId | null;
@@ -42,7 +44,7 @@ export interface ISupplierEntry extends Document {
   onAccount?: boolean;
   /** set against bills (purchases / an opening balance) */
   allocations: ISupplierAllocation[];
-  /** OPENING only: how much of it has been paid */
+  /** OPENING / DEBIT_NOTE_IN (owed by us): how much of it has been paid */
   settled?: number;
   status: "ACTIVE" | "CANCELLED";
   cancelReason?: string;
@@ -64,7 +66,7 @@ const SupplierEntrySchema = new Schema<ISupplierEntry>(
   {
     code: { type: String, required: true, unique: true },
     supplier: { type: Schema.Types.ObjectId, ref: "Supplier", required: true, index: true },
-    type: { type: String, enum: ["OPENING", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE"], required: true, index: true },
+    type: { type: String, enum: ["OPENING", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE", "DEBIT_NOTE_IN"], required: true, index: true },
     date: { type: String, required: true, index: true },
     amount: { type: Number, required: true, min: 1 },
     mode: { type: String, enum: ["CASH", "UPI", "NEFT", "RTGS", "IMPS", "CHEQUE"] },
