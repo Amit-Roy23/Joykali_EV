@@ -323,11 +323,12 @@ export async function profitAndLoss(from: string, to: string) {
     ItemMovement.find({ at: { $gte: start, $lte: end }, type: { $in: ["REPLACEMENT_OUT", "STOCK_OUT", "SCRAP"] }, condition: "GOOD" }).select("type qty unitCost").lean(),
   ]);
   // credit / debit notes given by hand to partners (not cancelled), and credit notes received from / debit notes raised on suppliers
-  const [manualCn, supplierCn, manualDn, supplierDn] = await Promise.all([
+  const [manualCn, supplierCn, manualDn, supplierDn, supplierDnIn] = await Promise.all([
     LedgerEntry.find({ type: "CREDIT_NOTE", book: null, cnKind: "MANUAL", reversedBy: { $in: [null, ""] }, date: { $gte: start, $lte: end } }).select("credit gstAmount").lean(),
     SupplierEntry.find({ type: "CREDIT_NOTE", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
     LedgerEntry.find({ type: "DEBIT_NOTE", book: null, reversedBy: { $in: [null, ""] }, date: { $gte: start, $lte: end } }).select("debit gstAmount").lean(),
     SupplierEntry.find({ type: "DEBIT_NOTE", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
+    SupplierEntry.find({ type: "DEBIT_NOTE_IN", status: "ACTIVE", date: { $gte: from, $lte: to } }).select("amount gstAmount").lean(),
   ]);
 
   // Revenue
@@ -403,6 +404,11 @@ export async function profitAndLoss(from: string, to: string) {
     { head: "Partner target commission", amount: commission },
     { head: "Battery warranty replacements (at cost)", amount: moveCost(["REPLACEMENT_OUT"]) },
     { head: "Stock written off (damaged / used / lost, at cost)", amount: moveCost(["STOCK_OUT", "SCRAP"]) },
+    {
+      head: "Debit notes from suppliers — extra charges (ex-GST)",
+      amount: (supplierDnIn as any[]).reduce((s, e) => s + e.amount - (e.gstAmount || 0), 0),
+      note: supplierDnIn.length ? `${supplierDnIn.length} debit note(s)` : undefined,
+    },
     ...[...byHead.entries()].sort((a, b) => b[1] - a[1]).map(([head, amount]) => ({ head, amount })),
   ].filter((l) => l.amount !== 0);
   const totalExpenses = expenseLines.reduce((s, l) => s + l.amount, 0);

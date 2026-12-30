@@ -17,6 +17,7 @@ import { assertCredit, getParty, lineValue } from "./creditService";
 import { refreshOrderStatus } from "./orderService";
 import { notifyParty, notifyUsers, partyStaffIds } from "./notificationService";
 import { canOperate, freeStockFilter, mainWarehouse, resolveWarehouse } from "./warehouseService";
+import { isTempChassis, needChassisText } from "@/lib/vehicleNo";
 
 export class DispatchError extends Error {
   status: number;
@@ -350,6 +351,9 @@ export async function pickVehicle(
     .lean();
   if (!vehicle)
     throw new DispatchError(`No vehicle with chassis ${chassis}`, 404);
+  // a delivery order is a sale to the partner: the vehicle needs its real chassis number
+  if (isTempChassis(vehicle.chassisNumber))
+    throw new DispatchError(needChassisText(vehicle.chassisNumber));
   const line = d.lines.find(
     (l) => String(l.model) === String((vehicle.model as any)._id),
   );
@@ -444,6 +448,8 @@ export async function autoPick(id: string, user: JWTPayload) {
     const candidates = await Vehicle.find({
       model: line.model,
       ...(await freeStockFilter(d.warehouse || (await mainWarehouse())._id)),
+      // vehicles still without a chassis number (TBA tag) cannot be sent
+      chassisNumber: { $not: /^TBA-/ },
     })
       .sort({ createdAt: 1 })
       .limit(need + 5)

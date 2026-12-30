@@ -113,8 +113,8 @@ export const PurchaseLineItemSchema = z.object({
   vehicles: z
     .array(
       z.object({
-        // the chassis number is required; motor / battery / charger / colour are optional
-        chassisNumber: z.string().trim().min(1, "Enter the chassis number for every vehicle"),
+        // optional on a purchase — a vehicle without one gets a temporary TBA tag (needed before it is sold)
+        chassisNumber: z.string().optional().default(""),
         motorNumber: z.string().optional().default(""),
         batteryNumber: z.string().optional().default(""),
         chargerNumber: z.string().optional(),
@@ -146,6 +146,10 @@ export const SaleCreateSchema = z.object({
     gstin: z.string().optional(),
   }),
   vehicleId: z.string().min(1, "Vehicle selection is required"),
+  /** the real chassis number, when the vehicle was entered without one (TBA tag) */
+  chassisNumber: z.string().optional(),
+  /** what is sold, printed on the invoice (required) */
+  description: z.string({ required_error: "Write the description for the invoice" }).trim().min(3, "Write the description for the invoice").max(500, "Description: up to 500 letters"),
   items: z
     .array(
       z.object({

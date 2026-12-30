@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Check, Loader2, MapPin, Search, Warehouse, Zap } from "lucide-react";
+import { AlertCircle, Check, Loader2, MapPin, Plus, Search, Warehouse, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,8 @@ import { cn } from "@/components/ui/button";
 import { formatRupees } from "@/lib/money";
 import { WarehousePicker } from "@/components/warehousePicker";
 import { LineDraft, LinesEditor, lineTotals, useItemsAt } from "@/components/items";
+import { QuickVehicleModal } from "@/components/quickVehicle";
+import { isTempChassis } from "@/lib/vehicleNo";
 
 type PayMode = "CASH" | "UPI" | "BANK" | "FINANCE";
 const PAY_MODES: Array<{ id: PayMode; label: string }> = [
@@ -32,11 +34,17 @@ function Field({ label, children, hint, className }: { label: string; children: 
 }
 
 const num = (v: string) => (v === "" ? 0 : Math.max(0, Number(v)));
+/** The description that fills in when a vehicle is picked (it can be changed). */
+const autoDescription = (v: any) =>
+  [`${v.model?.name || ""} ${v.model?.variant || ""}`.trim(), CATEGORY_LABEL[v.model?.category] ? `electric ${CATEGORY_LABEL[v.model?.category].toLowerCase()}` : "electric vehicle", v.color && v.color !== "Not stated" ? `colour ${v.color}` : ""]
+    .filter(Boolean)
+    .join(", ");
 
 export default function NewSalePage() {
   const router = useRouter();
   const [opts, setOpts] = useState<{ vehicles: any[]; sellers: any[]; dealers: any[] } | null>(null);
   const [me, setMe] = useState<any>(null);
+  const [perms, setPerms] = useState<string[]>([]);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", address: "", idProofType: "Aadhaar", idProofNumber: "", gstin: "" });
@@ -61,6 +69,13 @@ export default function NewSalePage() {
   const [reference, setReference] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // what is sold, in words, printed on the invoice (required); fills in from the vehicle until typed in
+  const [description, setDescription] = useState("");
+  const [descTyped, setDescTyped] = useState(false);
+  // a vehicle entered without its chassis number (TBA tag) gets it typed here
+  const [chassis, setChassis] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   // opened from a quotation (?quote=id): customer and quoted price are filled in
   const [quote, setQuote] = useState<any>(null);
   useEffect(() => {
@@ -79,6 +94,14 @@ export default function NewSalePage() {
       .catch(() => {});
   }, []);
 
+  const loadStock = () =>
+    fetch("/api/sales/available")
+      .then((r) => r.json())
+      .then((o) => {
+        if (!o.success) throw new Error(o.error);
+        setOpts(o.data);
+        return o.data;
+      });
   useEffect(() => {
     Promise.all([fetch("/api/sales/available").then((r) => r.json()), fetch("/api/auth/me").then((r) => r.json())])
       .then(([o, m]) => {
@@ -86,6 +109,7 @@ export default function NewSalePage() {
         setOpts(o.data);
         const user = m.data?.user;
         setMe(user);
+        setPerms(m.data?.permissions || []);
         // Default attribution is always the person recording the sale.
         const self = o.data.sellers.find((s: any) => String(s._id) === String(user?._id));
         setSoldBy(self ? self._id : o.data.sellers[0]?._id || "");
@@ -94,6 +118,9 @@ export default function NewSalePage() {
   }, []);
 
   const vehicle = opts?.vehicles.find((v) => v._id === vehicleId);
+  const needChassis = !!vehicle && isTempChassis(vehicle.chassisNumber);
+  // adding a vehicle not in stock needs stock rights (Admin / warehouse)
+  const canAddVehicle = ["inventory.manage", "warehouse.transfer"].some((p) => perms.includes(p));
   useEffect(() => {
     fetch("/api/items?category=BATTERY&active=1")
       .then((r) => r.json())
@@ -118,6 +145,8 @@ export default function NewSalePage() {
 
   const pick = (v: any) => {
     setVehicleId(v._id);
+    setChassis("");
+    if (!descTyped) setDescription(autoDescription(v));
     const commercial = ["E_RICKSHAW", "LOADER", "3W"].includes(v.model?.category);
     const ql = quote?.lines.find((l: any) => l.kind === "MODEL" && String(l.model) === String(v.model?._id));
     if (ql) {
@@ -154,6 +183,12 @@ export default function NewSalePage() {
     e.preventDefault();
     setError(null);
     if (!vehicle) return setError("Pick the vehicle being delivered.");
+    if (needChassis) {
+      const c = chassis.trim().toUpperCase();
+      if (!c) return setError("This vehicle has no chassis number yet — enter it under the vehicle (it is needed on the invoice).");
+      if (!/^[A-Z0-9-]{5,25}$/.test(c) || /^TBA-/.test(c)) return setError("Chassis number: 5–25 letters / numbers.");
+    }
+    if (description.trim().length < 3) return setError("Write the description for the invoice (under the vehicle).");
     if (!/^[0-9]{10}$/.test(customer.phone)) return setError("Customer phone must be 10 digits.");
     if (price.discount > price.exShowroom) return setError("Discount cannot exceed the ex-showroom price.");
     setSaving(true);
@@ -162,6 +197,8 @@ export default function NewSalePage() {
         saleDate: new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), // IST calendar date
         customer,
         vehicleId,
+        chassisNumber: needChassis ? chassis.trim().toUpperCase() : undefined,
+        description: description.trim(),
         dealerId: dealerId || null,
         soldBy,
         priceBreakdown: { ...price, gst },
@@ -211,16 +248,25 @@ export default function NewSalePage() {
           {/* 1. Vehicle */}
           <Card>
             <CardHeader>
-              <CardTitle><span className="mr-2 text-brand-600">1</span>Choose the vehicle</CardTitle>
-              <CardDescription>
-                {opts ? `${opts.vehicles.length} vehicles available to you — warehouse${opts.dealers.length ? " and your dealer floor" : ""}` : "Loading stock…"}
-              </CardDescription>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <CardTitle><span className="mr-2 text-brand-600">1</span>Choose the vehicle</CardTitle>
+                  <CardDescription>
+                    {opts ? `${opts.vehicles.length} vehicles available to you — warehouse${opts.dealers.length ? " and your dealer floor" : ""}` : "Loading stock…"}
+                  </CardDescription>
+                </div>
+                {canAddVehicle && (
+                  <Button type="button" variant="outline" size="sm" id="sale-add-vehicle" onClick={() => setAddOpen(true)}>
+                    <Plus className="h-4 w-4" /> Add vehicle / model
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {!opts ? (
                 <Skeleton className="h-40" />
               ) : opts.vehicles.length === 0 ? (
-                <EmptyState icon={Warehouse} title="No sellable stock" description="Ask your Business Head to allocate vehicles to your dealer." />
+                <EmptyState icon={Warehouse} title="No sellable stock" description={canAddVehicle ? "Use “Add vehicle / model” above for a vehicle not in the software yet." : "Ask your Business Head to allocate vehicles to your dealer."} />
               ) : (
                 <>
                   <div className="scroll-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -262,7 +308,11 @@ export default function NewSalePage() {
                           )}
                           <p className="pr-6 text-sm font-semibold text-slate-900">{v.model?.name}</p>
                           <p className="text-[11px] text-slate-500">{CATEGORY_LABEL[v.model?.category] || v.model?.category} · {v.color}</p>
-                          <p className="mt-2 truncate font-mono text-[11px] text-slate-600">{v.chassisNumber}</p>
+                          {isTempChassis(v.chassisNumber) ? (
+                            <p className="mt-2 truncate text-[11px] font-semibold text-amber-700">Chassis not entered yet · {v.chassisNumber}</p>
+                          ) : (
+                            <p className="mt-2 truncate font-mono text-[11px] text-slate-600">{v.chassisNumber}</p>
+                          )}
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-slate-500">
                               {v.currentLocationDealer ? <MapPin className="h-3 w-3 shrink-0" /> : <Warehouse className="h-3 w-3 shrink-0" />}
@@ -277,6 +327,34 @@ export default function NewSalePage() {
                   </div>
                 </>
               )}
+              {notice && (
+                <p id="sale-notice" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                  {notice}
+                </p>
+              )}
+              {needChassis && (
+                <div id="sale-chassis-box" className="rounded-xl border border-amber-300 bg-amber-50 p-3">
+                  <Field label="Chassis number *" hint={`This vehicle came in without its chassis number (${vehicle.chassisNumber}). It is needed on the invoice and the warranty — it is saved on the vehicle too.`}>
+                    <Input id="sale-chassis" required className="bg-white font-mono uppercase" value={chassis} onChange={(e) => setChassis(e.target.value.toUpperCase())} placeholder="Type the chassis number" autoComplete="off" />
+                  </Field>
+                </div>
+              )}
+              <Field label="Description on the invoice *" hint={vehicle ? "Fills in from the vehicle — change or add to it (e.g. accessories given, special terms). Printed under the vehicle on the invoice." : "Pick the vehicle first; it fills in and can be changed."}>
+                <textarea
+                  id="sale-description"
+                  required
+                  minLength={3}
+                  maxLength={500}
+                  rows={2}
+                  className="field !h-auto py-2"
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setDescTyped(true);
+                  }}
+                  placeholder="e.g. Joy Swift electric scooter, red, with helmet and 2 keys"
+                />
+              </Field>
             </CardContent>
           </Card>
 
@@ -477,7 +555,7 @@ export default function NewSalePage() {
               <div className="mt-3">
                 <p className="font-display text-lg font-semibold">{vehicle.model?.name}</p>
                 <p className="text-xs text-slate-400">{vehicle.model?.variant} · {vehicle.color}</p>
-                <p className="mt-1 font-mono text-[11px] text-slate-500">{vehicle.chassisNumber}</p>
+                <p className="mt-1 font-mono text-[11px] text-slate-500">{needChassis ? chassis || "chassis no. to be entered" : vehicle.chassisNumber}</p>
               </div>
             ) : (
               <p className="mt-3 text-sm text-slate-400">No vehicle selected yet.</p>
@@ -531,6 +609,20 @@ export default function NewSalePage() {
           </Button>
         </div>
       </div>
+      <QuickVehicleModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onAdded={async (id, msg) => {
+          const data = await loadStock().catch(() => null);
+          const v = data?.vehicles.find((x: any) => x._id === id);
+          setModelFilter("ALL");
+          setQ("");
+          if (v) {
+            pick(v);
+            setNotice(msg);
+          } else setNotice(`${msg.split(" — ")[0]} — but it is not in stock you can sell from here (another warehouse?).`);
+        }}
+      />
     </form>
   );
 }

@@ -71,7 +71,7 @@ export default function VehicleDetailPage({
                   { key: "color", label: "Colour" },
                   { key: "reason", label: "Why is it being corrected?", hint: "e.g. typing mistake at purchase entry" },
                 ]}
-                note={sold ? "This vehicle is sold: only numbers that were never recorded can be filled in." : "The chassis number is required; motor and battery numbers and colour can be added any time. Every change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."}
+                note={sold ? "This vehicle is sold: only numbers that were never recorded can be filled in." : "Numbers can be added any time; the chassis number is needed before the vehicle is sold or sent to a partner (leave it blank to keep the temporary TBA tag). Every change is kept in the audit log. A vehicle is removed by cancelling its purchase, not deleted."}
                 onSaved={() => setTick((t) => t + 1)}
                 label={sold ? "Add missing numbers" : "Correct details"}
               />

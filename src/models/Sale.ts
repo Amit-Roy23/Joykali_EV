@@ -57,6 +57,8 @@ export interface ISale extends Document {
   items?: IItemLine[];
   /** Vehicle sold without its battery: the battery went back into stock. */
   withoutBattery?: boolean;
+  /** What is sold, in words — printed on the invoice. */
+  description?: string;
   batteryReturn?: { item: mongoose.Types.ObjectId; serialNo?: string; warehouse: mongoose.Types.ObjectId; unitCost: number } | null;
   cancellationReason?: string;
   cancelledBy?: mongoose.Types.ObjectId | null;
@@ -138,6 +140,7 @@ const SaleSchema = new Schema<ISale>(
     },
     items: { type: [ItemLineSchema], default: undefined },
     withoutBattery: { type: Boolean, default: false },
+    description: { type: String, trim: true, maxlength: 500 },
     batteryReturn: {
       type: new Schema(
         { item: { type: Schema.Types.ObjectId, ref: "Item" }, serialNo: String, warehouse: { type: Schema.Types.ObjectId, ref: "Warehouse" }, unitCost: Number },

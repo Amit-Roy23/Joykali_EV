@@ -74,7 +74,7 @@ export default function SupplierPaymentsPage() {
             <StatCard label="Paid in period" value={rupeesShort(reg.total)} sub={`${reg.count} payment(s)`} tone="emerald" />
             <StatCard label="Owed to suppliers now" value={rupeesShort(owed)} sub={`${bal.filter((r) => r.balance > 0).length} supplier(s)`} tone={owed ? "amber" : "slate"} />
             <StatCard label="Advance with suppliers" value={rupeesShort(advance)} sub="used on their next bills" tone={advance ? "sky" : "slate"} />
-            <StatCard label="Credit / debit notes" value={rupeesShort(bal.reduce((s, r) => s + r.creditNotes + (r.debitNotes || 0), 0))} sub={`CN ${rupeesShort(bal.reduce((s, r) => s + r.creditNotes, 0))} · DN ${rupeesShort(bal.reduce((s, r) => s + (r.debitNotes || 0), 0))} · all time`} tone="brand" />
+            <StatCard label="Notes — we owe less" value={rupeesShort(bal.reduce((s, r) => s + r.creditNotes + (r.debitNotes || 0), 0))} sub={`their CN ${rupeesShort(bal.reduce((s, r) => s + r.creditNotes, 0))} · our DN ${rupeesShort(bal.reduce((s, r) => s + (r.debitNotes || 0), 0))} · their DN +${rupeesShort(bal.reduce((s, r) => s + (r.debitNotesIn || 0), 0))}`} tone="brand" />
           </div>
           <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1">
             {(
@@ -165,7 +165,8 @@ export default function SupplierPaymentsPage() {
                     <th className="px-3 py-2 text-right">Bills</th>
                     <th className="px-3 py-2 text-right">Billed</th>
                     <th className="px-3 py-2 text-right">Paid</th>
-                    <th className="px-3 py-2 text-right">Credit / debit notes</th>
+                    <th className="px-3 py-2 text-right">Notes — owe less</th>
+                    <th className="px-3 py-2 text-right">Their debit notes — owe more</th>
                     <th className="px-3 py-2 text-right">Owed now</th>
                   </tr>
                 </thead>
@@ -182,6 +183,7 @@ export default function SupplierPaymentsPage() {
                       <td className="px-3 py-2 text-right tabular">{rupees(r.billed)}</td>
                       <td className="px-3 py-2 text-right tabular">{rupees(r.paid)}</td>
                       <td className="px-3 py-2 text-right tabular">{rupees(r.creditNotes + (r.debitNotes || 0))}</td>
+                      <td className="px-3 py-2 text-right tabular">{r.debitNotesIn ? rupees(r.debitNotesIn) : "—"}</td>
                       <td className={cn("px-3 py-2 text-right font-semibold tabular", r.balance > 0 ? "text-amber-700" : r.balance < 0 ? "text-sky-700" : "")}>
                         {r.balance < 0 ? `Advance ${rupees(-r.balance)}` : rupees(r.balance)}
                       </td>
@@ -189,7 +191,7 @@ export default function SupplierPaymentsPage() {
                   ))}
                   {bal.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-3 py-4 text-center text-slate-500">
+                      <td colSpan={7} className="px-3 py-4 text-center text-slate-500">
                         No suppliers yet.
                       </td>
                     </tr>

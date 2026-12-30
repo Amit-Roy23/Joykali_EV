@@ -270,8 +270,26 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
 /* ------------------------------------------------------------------ */
 /* Serial picker: tick serials in stock at a warehouse                  */
 /* ------------------------------------------------------------------ */
-export function SerialPicker({ itemId, warehouseId, condition = "GOOD", qty, value, onChange }: { itemId: string; warehouseId: string; condition?: string; qty: number; value: string[]; onChange: (v: string[]) => void }) {
+export function SerialPicker({
+  itemId,
+  warehouseId,
+  condition = "GOOD",
+  qty,
+  value,
+  onChange,
+  sale = false,
+}: {
+  itemId: string;
+  warehouseId: string;
+  condition?: string;
+  qty: number;
+  value: string[];
+  onChange: (v: string[]) => void;
+  /** on a sale: units without a serial (TBA tags) are not picked — their real serial is typed */
+  sale?: boolean;
+}) {
   const [list, setList] = useState<any[] | null>(null);
+  const [typed, setTyped] = useState("");
   useEffect(() => {
     if (!itemId || !warehouseId) return;
     setList(null);
@@ -281,13 +299,29 @@ export function SerialPicker({ itemId, warehouseId, condition = "GOOD", qty, val
   }, [itemId, warehouseId, condition]);
   if (!list) return <p className="text-xs text-slate-400">Loading serial numbers…</p>;
   if (!list.length) return <p className="text-xs text-rose-600">No serial numbers of this item in stock here.</p>;
+  const isTag = (sn: string) => /^TBA-S\d{6}$/.test(sn);
+  const unrecorded = sale ? list.filter((s) => isTag(s.serialNo)).length : 0;
+  const shown = sale ? list.filter((s) => !isTag(s.serialNo)) : list;
+  // serials typed for units without one (not in the list)
+  const typedIn = value.filter((sn) => !list.some((s) => s.serialNo === sn));
+  const addTyped = () => {
+    const sn = typed.trim().toUpperCase();
+    if (!sn || /^TBA-/.test(sn) || value.includes(sn)) return;
+    onChange(value.length < qty ? [...value, sn] : [...value.slice(1), sn]);
+    setTyped("");
+  };
   return (
     <div>
       <p className="mb-1 text-[11px] text-slate-500">
-        Tick {qty} serial number{qty === 1 ? "" : "s"} ({value.length} chosen)
+        {sale && unrecorded ? "Tick or type" : "Tick"} {qty} serial number{qty === 1 ? "" : "s"} ({value.length} chosen)
       </p>
       <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-        {list.map((s) => {
+        {typedIn.map((sn) => (
+          <button type="button" key={sn} onClick={() => onChange(value.filter((x) => x !== sn))} className="rounded-md border border-brand-500 bg-brand-600 px-2 py-0.5 font-mono text-[11px] text-white" title="Typed for a unit without a serial — tap to remove">
+            {sn} ✕
+          </button>
+        ))}
+        {shown.map((s) => {
           const on = value.includes(s.serialNo);
           return (
             <button
@@ -301,12 +335,35 @@ export function SerialPicker({ itemId, warehouseId, condition = "GOOD", qty, val
           );
         })}
       </div>
+      {sale && unrecorded > 0 && (
+        <div className="mt-1.5 rounded-md bg-amber-50 p-2 text-[11px] text-amber-900">
+          {unrecorded} unit{unrecorded === 1 ? "" : "s"} here came in without a serial number. Selling one? Type its serial number:
+          <div className="mt-1 flex gap-1.5">
+            <input
+              className="field h-8 flex-1 bg-white font-mono text-xs uppercase"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addTyped();
+                }
+              }}
+              placeholder="Serial number on the unit"
+              aria-label="Serial number of a unit without one"
+            />
+            <button type="button" onClick={addTyped} className="rounded-md border border-amber-300 bg-white px-2 text-xs font-semibold">
+              Add
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /** Free-text serials (one per line or comma separated) for stock coming in. */
-export function SerialEntry({ qty, value, onChange, id = "serials" }: { qty: number; value: string; onChange: (v: string) => void; id?: string }) {
+export function SerialEntry({ qty, value, onChange, id = "serials", optional = false }: { qty: number; value: string; onChange: (v: string) => void; id?: string; optional?: boolean }) {
   const n = value.split(/[\s,]+/).filter(Boolean).length;
   return (
     <div>
@@ -317,8 +374,9 @@ export function SerialEntry({ qty, value, onChange, id = "serials" }: { qty: num
         value={value}
         onChange={(e) => onChange(e.target.value.toUpperCase())}
       />
-      <p className={`mt-0.5 text-[11px] ${n === qty ? "text-emerald-700" : "text-slate-500"}`}>
+      <p className={`mt-0.5 text-[11px] ${n === qty ? "text-emerald-700" : n > qty ? "text-rose-600" : "text-slate-500"}`}>
         {n} of {qty} entered
+        {optional && n < qty ? ` — optional: ${qty - n} unit(s) without a serial get a temporary TBA tag; the serial is typed when the unit is sold` : ""}
       </p>
     </div>
   );
@@ -538,7 +596,7 @@ export function LinesEditor({
             )}
             {it?.serialTracked && warehouseId && (
               <div className="mt-2">
-                <SerialPicker itemId={it._id} warehouseId={warehouseId} qty={Math.max(1, Number(l.qty) || 1)} value={l.serials} onChange={(v) => upd(i, { serials: v })} />
+                <SerialPicker sale itemId={it._id} warehouseId={warehouseId} qty={Math.max(1, Number(l.qty) || 1)} value={l.serials} onChange={(v) => upd(i, { serials: v })} />
               </div>
             )}
           </div>

@@ -600,6 +600,7 @@ async function main() {
             idProofNumber: `XXXX-XXXX-${between(1000, 9999)}`,
           },
           vehicleId: String(vehicle._id),
+          description: `${model.name} electric vehicle, as per the details below`,
           dealerId: vehicle.currentLocationDealer ? String(vehicle.currentLocationDealer) : null,
           soldBy: String(seller.user._id),
           priceBreakdown: {
@@ -1042,6 +1043,7 @@ async function main() {
         saleDate: new Date(),
         customer: { name: i ? "Arijit Sen" : "Payel Majumdar", phone: i ? "9830098765" : "9903312478", address: i ? "BF-112, Salt Lake" : "Lake Town, Kolkata" },
         vehicleId: String(v._id),
+        description: "Electric vehicle, as per the details below",
         soldBy: String(outletUser._id),
         priceBreakdown: { exShowroom: m.sellingPrice / 100, discount: i ? 2000 : 0, gst: 0, registration: 1500, insurance: 4200 },
         paymentMode: i ? "UPI" : "CASH",
@@ -1481,7 +1483,7 @@ async function main() {
     const accTotal = [{ r: 990, q: 2, g: 18 }, { r: 449, q: 1, g: 18 }].reduce((t, l) => t + Math.round(l.r * l.q * 100 * (1 + l.g / 100)) / 100, 0);
     const exA = va.model.sellingPrice / 100;
     const withAcc = await createSale(
-      { saleDate: todayYmd, customer: { name: "Debjani Pal", phone: "9748800123", address: "Dum Dum Park, Kolkata 700055", idProofType: "Aadhaar", idProofNumber: "XXXX-XXXX-4412" }, vehicleId: String(va._id), soldBy: String(seller.user._id), priceBreakdown: { exShowroom: exA, discount: 1000, gst: 0, registration: 1200, insurance: 3500 }, paymentMode: "UPI", initialPayment: { amount: Math.round((exA - 1000) * 1.05 + 1200 + 3500 + accTotal), reference: `UPI${between(100000000, 999999999)}` }, items: accLines, itemsWarehouseId: String(mainWh._id) } as any,
+      { saleDate: todayYmd, customer: { name: "Debjani Pal", phone: "9748800123", address: "Dum Dum Park, Kolkata 700055", idProofType: "Aadhaar", idProofNumber: "XXXX-XXXX-4412" }, vehicleId: String(va._id), description: "Electric scooter with helmet and accessories", soldBy: String(seller.user._id), priceBreakdown: { exShowroom: exA, discount: 1000, gst: 0, registration: 1200, insurance: 3500 }, paymentMode: "UPI", initialPayment: { amount: Math.round((exA - 1000) * 1.05 + 1200 + 3500 + accTotal), reference: `UPI${between(100000000, 999999999)}` }, items: accLines, itemsWarehouseId: String(mainWh._id) } as any,
       sellerPayload
     );
     // the customer paid the invoice to the paisa
@@ -1489,7 +1491,7 @@ async function main() {
     const exB = va.model._id.equals(vb.model._id) ? exA : vb.model.sellingPrice / 100;
     const noBatPrice = exB - 21500;
     await createSale(
-      { saleDate: todayYmd, customer: { name: "Arif Hossain", phone: "9903312345", address: "Rajarhat, New Town 700135" }, vehicleId: String(vb._id), soldBy: String(seller.user._id), priceBreakdown: { exShowroom: noBatPrice, discount: 0, gst: 0, registration: 1200, insurance: 3500 }, paymentMode: "CASH", initialPayment: { amount: Math.round(noBatPrice * 1.05 + 4700) }, withoutBattery: true, batteryWarehouseId: String(mainWh._id) } as any,
+      { saleDate: todayYmd, customer: { name: "Arif Hossain", phone: "9903312345", address: "Rajarhat, New Town 700135" }, vehicleId: String(vb._id), description: "Electric scooter, sold without battery", soldBy: String(seller.user._id), priceBreakdown: { exShowroom: noBatPrice, discount: 0, gst: 0, registration: 1200, insurance: 3500 }, paymentMode: "CASH", initialPayment: { amount: Math.round(noBatPrice * 1.05 + 4700) }, withoutBattery: true, batteryWarehouseId: String(mainWh._id) } as any,
       sellerPayload
     );
   }

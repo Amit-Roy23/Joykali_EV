@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { api, Notice } from "@/components/workflow";
 import { Field } from "@/components/network";
 import { today } from "@/components/payments";
+import { cn } from "@/components/ui/button";
 
 const rs = (p: number) =>
   `₹${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -562,7 +563,12 @@ function NoteBillPick({
   );
 }
 
-/** A credit note received from a supplier (CREDIT) or a debit note we raise on one (DEBIT): either reduces what we owe. */
+/**
+ * A credit note received from a supplier (CREDIT: we owe less) or a debit note (DEBIT). A debit note
+ * goes one of two ways, chosen first:
+ *  - the supplier sent it to us (freight, rate difference, billed short): we owe MORE;
+ *  - we raised it on the supplier (goods returned, short supply, billed too high): we owe LESS.
+ */
 function SupplierNoteForm({
   kind,
   open,
@@ -583,6 +589,14 @@ function SupplierNoteForm({
   const px = debit ? "sdn" : "scn";
   const suppliers = useSuppliers(open && !supplier);
   const [v, setV] = useState<any>({});
+  // debit note: "IN" = the supplier sent it to us (we owe more), "OUT" = we raised it on them (we owe less)
+  const [dir, setDir] = useState<"" | "IN" | "OUT">("");
+  const fromSupplier = debit && dir === "IN";
+  const [reasonsIn, setReasonsIn] = useState<string[]>([]);
+  useEffect(() => {
+    if (open && debit && !reasonsIn.length) api<any>("/api/credit-notes?reasons=1").then((r) => setReasonsIn(r.reasons?.supplierDebitIn || [])).catch(() => {});
+  }, [open, debit, reasonsIn.length]);
+  const reasonList = fromSupplier ? reasonsIn : reasons;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const sid = supplier?.id || v.supplierId || "";
@@ -590,6 +604,7 @@ function SupplierNoteForm({
   useEffect(() => {
     if (!open) return;
     setErr(null);
+    setDir("");
     setV({
       supplierId: supplier?.id || "",
       supplierRef: "",
@@ -601,10 +616,17 @@ function SupplierNoteForm({
     });
   }, [open, supplier, reasons]);
   const t = noteTotals(v);
+  // the reason list follows the direction
+  useEffect(() => {
+    if (open && debit) setV((x: any) => ({ ...x, reason: reasonList.includes(x.reason) ? x.reason : reasonList[0] || "" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dir, reasonsIn]);
   const check = () => {
+    if (debit && !dir) return "Choose who made the debit note: the supplier sent it to us, or we are raising it on the supplier";
     if (!sid) return "Choose the supplier";
     if (!debit && String(v.supplierRef || "").trim().length < 2)
       return "Enter the supplier's credit note number (printed on their credit note)";
+    if (fromSupplier && String(v.supplierRef || "").trim().length < 2) return "Enter the supplier's debit note number (printed on their debit note)";
     if (!v.date) return `Choose the ${what} date`;
     const a = amountsError(v, what);
     if (a) return a;
@@ -624,7 +646,7 @@ function SupplierNoteForm({
         method: "POST",
         json: {
           side: "supplier",
-          kind,
+          kind: fromSupplier ? "DEBIT_IN" : kind,
           supplierId: sid,
           supplierRef: v.supplierRef,
           amountRupees: t.total,
@@ -637,7 +659,9 @@ function SupplierNoteForm({
         },
       });
       onSaved(
-        `${debit ? "Debit" : "Credit"} note ${r.entry.code} saved${r.onAccount ? " — kept on account" : r.unused > 0 ? ` — ${rs(r.unused)} will be used on the next bill` : ""}`,
+        fromSupplier
+          ? `Supplier's debit note ${r.entry.supplierRef} entered as ${r.entry.code} — we now owe ${rs(r.entry.amount)} more${r.paidFromAdvance > 0 ? ` (${rs(r.paidFromAdvance)} of it paid from the advance already with them)` : ""}`
+          : `${debit ? "Debit" : "Credit"} note ${r.entry.code} saved — we owe ${rs(r.entry.amount)} less${r.onAccount ? " (kept on account)" : r.unused > 0 ? ` · ${rs(r.unused)} will be used on the next bill` : ""}`,
       );
       onClose();
     } catch (e: any) {
@@ -648,13 +672,17 @@ function SupplierNoteForm({
   };
   const title = debit
     ? supplier
-      ? `Debit note on ${supplier.name}`
-      : "Raise a debit note on a supplier"
+      ? `Debit note — ${supplier.name}`
+      : "Supplier debit note"
     : supplier
       ? `Credit note from ${supplier.name}`
       : "Credit note received from a supplier";
   const description = debit
-    ? "Our own debit note (number given automatically) for goods returned, short supply or a rate billed too high. It reduces what we owe the supplier."
+    ? !dir
+      ? "First choose who made the debit note — it decides whether we owe the supplier more or less."
+      : fromSupplier
+        ? "The supplier's own debit note to us (their number) for extra charges — freight, a rate difference, short billing, interest. It is added to what we owe them and paid with the bills."
+        : "Our own debit note (number given automatically) for goods returned, short supply or a rate billed too high. It is taken off what we owe the supplier."
     : "Enter the supplier's credit note. It reduces what we owe them — set against the bill it is for, the oldest bill, or kept on account.";
   return (
     <Modal
@@ -664,6 +692,33 @@ function SupplierNoteForm({
       description={description}
       maxWidth="xl"
     >
+      {debit && (
+        <div id="sdn-dir" className="mb-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Who made the debit note">
+          {(
+            [
+              ["IN", "The supplier sent us a debit note", "Freight, rate difference, billed short, interest — we owe them MORE"],
+              ["OUT", "We are raising a debit note on the supplier", "Goods returned, short supply, billed too high — we owe them LESS"],
+            ] as const
+          ).map(([k, h, sub]) => (
+            <button
+              key={k}
+              type="button"
+              id={`sdn-dir-${k.toLowerCase()}`}
+              role="radio"
+              aria-checked={dir === k}
+              onClick={() => setDir(k)}
+              className={cn(
+                "rounded-lg border p-3 text-left text-sm transition",
+                dir === k ? (k === "IN" ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500" : "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500") : "border-slate-200 hover:border-slate-300",
+              )}
+            >
+              <span className="block font-semibold text-slate-900">{h}</span>
+              <span className="mt-0.5 block text-xs text-slate-600">{sub}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {(!debit || dir) && (
       <div className="grid gap-3 sm:grid-cols-2">
         {!supplier && (
           <Field label="Supplier" className="sm:col-span-2">
@@ -676,9 +731,11 @@ function SupplierNoteForm({
         )}
         <Field
           label={
-            debit
-              ? "Supplier's acknowledgement no. (optional)"
-              : "Supplier's credit note no."
+            fromSupplier
+              ? "Supplier's debit note no."
+              : debit
+                ? "Supplier's acknowledgement no. (optional)"
+                : "Supplier's credit note no."
           }
         >
           <Input
@@ -689,7 +746,7 @@ function SupplierNoteForm({
             }
           />
         </Field>
-        <Field label={debit ? "Debit note date" : "Date on the credit note"}>
+        <Field label={fromSupplier ? "Date on their debit note" : debit ? "Debit note date" : "Date on the credit note"}>
           <Input
             id={`${px}-date`}
             type="date"
@@ -706,12 +763,25 @@ function SupplierNoteForm({
             value={v.reason || ""}
             onChange={(e) => setV({ ...v, reason: e.target.value })}
           >
-            {reasons.map((r) => (
+            {reasonList.map((r) => (
               <option key={r}>{r}</option>
             ))}
           </select>
         </Field>
-        {sid && (
+        {sid && fromSupplier && (
+          <Field label="For which bill (optional)" className="sm:col-span-2">
+            <select id="sdn-bill" className="field" value={v.purchaseId || ""} onChange={(e) => setV({ ...v, purchaseId: e.target.value })}>
+              <option value="">Not about one bill</option>
+              {(st?.unpaid || []).map((b: any) => (
+                <option key={b._id} value={b._id}>
+                  {b.purchaseCode} · inv {b.invoiceNumber} · {b.invoiceDate}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs text-slate-500">For reference only — the amount is added to what we owe and paid with the bills, oldest first.</span>
+          </Field>
+        )}
+        {sid && !fromSupplier && (
           <NoteBillPick
             id={`${px}-bill`}
             value={v.purchaseId || ""}
@@ -731,13 +801,16 @@ function SupplierNoteForm({
             value={v.narration || ""}
             onChange={(e) => setV({ ...v, narration: e.target.value })}
             placeholder={
-              debit
+              fromSupplier
+                ? "e.g. freight for invoice 1234"
+                : debit
                 ? "e.g. 2 controllers returned from JKP-…"
                 : "e.g. 2 controllers faulty in JKP-…"
             }
           />
         </Field>
       </div>
+      )}
       {err && <Notice className="mt-3">{err}</Notice>}
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>

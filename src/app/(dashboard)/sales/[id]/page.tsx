@@ -226,6 +226,12 @@ export default function SaleDetailPage({
             <CardTitle className="text-sm">Vehicle Specifications</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
+            {sale.description && (
+              <p id="sale-desc" className="rounded-lg border border-slate-100 px-4 py-3 text-sm text-slate-800">
+                <span className="block text-xs text-slate-400">Description on the invoice</span>
+                {sale.description}
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-lg bg-slate-50 border border-slate-100">
               <div>
                 <span className="text-slate-400 block">Model & Variant</span>

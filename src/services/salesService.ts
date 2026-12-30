@@ -6,7 +6,7 @@ import { VehicleModel } from "@/models/VehicleModel";
 import { StockMovement } from "@/models/StockMovement";
 import { User } from "@/models/User";
 import { generateSaleCode } from "@/lib/codeGenerator";
-import { isTempChassis } from "@/lib/vehicleNo";
+import { checkChassis, isTempChassis } from "@/lib/vehicleNo";
 import { rupeesToPaise } from "@/lib/money";
 import { withTransaction } from "@/lib/db";
 import { JWTPayload } from "@/types";
@@ -28,6 +28,10 @@ export interface CreateSaleInput {
     gstin?: string;
   };
   vehicleId: string;
+  /** The real chassis number, for a vehicle entered without one (TBA tag): required to sell it. */
+  chassisNumber?: string;
+  /** What is sold, in words — printed on the invoice (required). */
+  description: string;
   /** Accessories / parts on the same invoice, taken from `itemsWarehouseId` (default: the vehicle's warehouse). */
   items?: LineInput[];
   itemsWarehouseId?: string;
@@ -114,11 +118,20 @@ export async function createSale(
         if (!allowed.includes(wh)) throw new Error("This vehicle is in a warehouse you do not have access to");
       }
     }
-    // the chassis number is required on the invoice and the warranty: an older vehicle entered
-    // without one (temporary TBA tag) is completed on its page first
+    // The chassis number is optional when a vehicle comes in but required to sell it (invoice and
+    // warranty): a vehicle still on its temporary TBA tag gets the real number typed on the sale form.
+    let chassisEntered: { from: string; to: string } | null = null;
     if (isTempChassis(vehicle.chassisNumber)) {
-      throw new Error(`Enter the real chassis number for ${vehicle.chassisNumber} (Inventory → vehicle → Correct details) before selling it`);
+      const { chassis, error } = checkChassis(input.chassisNumber);
+      if (error) throw new Error(input.chassisNumber ? error : `${vehicle.chassisNumber} has no chassis number yet — enter the chassis number to sell it`);
+      if (await Vehicle.exists({ chassisNumber: chassis, _id: { $ne: vehicle._id } }).session(session ?? null)) {
+        throw new Error(`Another vehicle already has chassis number ${chassis}`);
+      }
+      chassisEntered = { from: vehicle.chassisNumber, to: chassis };
+      vehicle.chassisNumber = chassis;
     }
+    const description = String(input.description || "").trim();
+    if (description.length < 3) throw new Error("Write the description for the invoice");
     // Showroom stock is billed only at that showroom; a showroom login bills only its own stock.
     if (vehicle.status === "AT_OUTLET") {
       if ((user.role === "OUTLET" || user.role === "FEC") && String(vehicle.currentLocationOutlet) !== sellerOutlet) {
@@ -233,11 +246,29 @@ export async function createSale(
           status: "DELIVERED",
           items: itemLines.length ? itemLines : undefined,
           withoutBattery: !!input.withoutBattery,
+          description,
         },
       ],
       { session }
     );
     const sale = saleDocs[0];
+    if (chassisEntered) {
+      await StockMovement.create(
+        [
+          {
+            vehicle: vehicle._id,
+            movementType: "ADJUSTMENT",
+            fromLocation: chassisEntered.from,
+            toLocation: chassisEntered.to,
+            performedBy: new mongoose.Types.ObjectId(user.userId),
+            reference: saleCode,
+            notes: `Chassis number ${chassisEntered.to} entered at sale (was ${chassisEntered.from})`,
+            timestamp: new Date(),
+          },
+        ],
+        { session }
+      );
+    }
 
     // Accessories / parts leave warehouse stock with this invoice.
     if (itemLines.length) await moveLines(session, user, itemLines, "OUT", saleCode, input.customer.name, saleDateObj);

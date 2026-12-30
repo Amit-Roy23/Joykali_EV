@@ -394,9 +394,10 @@ function GstInvoice({ d }: { d: GstInvoiceData }) {
   );
 }
 
-/** Row height grows with the number of sub-lines so the ruled columns stay aligned. */
+/** Row height grows with the sub-lines (a long one wraps, ~60 letters a line) so the ruled columns stay aligned. */
 function rowH(r: InvoiceRow) {
-  return 13 + (r.sub?.length || 0) * 8.5 + 4;
+  const lines = (r.sub || []).reduce((n, x) => n + Math.max(1, Math.ceil(String(x).length / 60)), 0);
+  return 13 + lines * 8.5 + 4;
 }
 
 export async function generateGstInvoicePDF(d: GstInvoiceData): Promise<Buffer> {
@@ -432,6 +433,8 @@ export function retailInvoiceData(company: CompanyProfile, sale: any, warranty?:
     {
       description: `${m.name || "Electric vehicle"} ${m.variant || ""}`.trim(),
       sub: [
+        // the description typed on the sale form
+        sale.description ? String(sale.description).trim() : "",
         vehicleSpec(m, sale.withoutBattery),
         `CHASSIS ${chassisText(v.chassisNumber)} · MOTOR ${numberText(v.motorNumber)}${sale.withoutBattery ? "" : ` · BATTERY ${numberText(v.batteryNumber)}`}${v.chargerNumber && !sale.withoutBattery ? ` · CHARGER ${v.chargerNumber}` : ""}`,
         `COLOUR ${String(v.color || "").toUpperCase()}${pb.discount ? ` · LESS DISCOUNT ${n2(pb.discount)}` : ""}`,
