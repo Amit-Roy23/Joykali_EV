@@ -329,3 +329,20 @@ are kept in memory for a few seconds), but the distance still decides how fast i
     — as before, it is **taken off what we owe** (JKSDN).
   - Statement labels: "Their debit note" (we owe more column) / "Our debit note" (we owe less);
     Accounts → Credit & debit notes has a "Debit notes from suppliers" tab.
+
+## New item / new model from the purchase entry
+
+- On *New Purchase Inward*, each line's list ends with **➕ New item — not in the list** (parts lines) or
+  **➕ New model — not in the list** (vehicle lines), and there is a **+ New item / + New model** link under it.
+  - New item: the same form as *Parts & Accessories Stock → Add item* (type, name, HSN, GST, rates,
+    serial tracking), starting with the rate typed on the line.
+  - New model: name, variant, type, battery, range, selling price, GST, HSN and purchase rate.
+  - After saving, it is added to the list and chosen on that line with its rate and GST; the rest of the
+    entry stays as typed. Nothing is stocked until the purchase itself is saved.
+- Who: stock rights (inventory.manage) as before, **and anyone who may enter purchases** (purchase.create —
+  e.g. store managers, accountant). When one of them adds an item or model, Admin and the Business Head get a
+  notification to check its selling / dealer rate.
+- The same name in any letter case is refused ("… already exists — choose it from the list"), so quick entry
+  doesn't create duplicates (items: same name + type; models: same name + variant).
+- Fixed: store managers / accountants could not open *New Purchase* at all (the page wanted purchase.manage,
+  the server already accepted purchase.create).

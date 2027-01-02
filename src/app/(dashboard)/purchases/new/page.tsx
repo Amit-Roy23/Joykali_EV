@@ -8,7 +8,11 @@ import { Input, Label } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/kit";
 import { api, Notice, rupees } from "@/components/workflow";
-import { CATEGORY_LABEL, SerialEntry, splitSerials } from "@/components/items";
+import { CATEGORY_LABEL, ItemFormModal, SerialEntry, splitSerials } from "@/components/items";
+import { NewModelModal } from "@/components/quickVehicle";
+
+/** the "new item / new model" choice in a line's list */
+const NEW = "__NEW__";
 
 interface VehicleRow {
   chassisNumber: string;
@@ -48,6 +52,25 @@ export default function NewPurchasePage() {
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // adding a new item / model for a line without leaving the entry
+  const [adding, setAdding] = useState<{ line: number; kind: "VEHICLE" | "ITEM" } | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
+  /** put a just-added item / model on its line, with its rate and GST */
+  const applyAdded = (x: any) => {
+    if (!adding || !x?._id) return;
+    const { line, kind } = adding;
+    if (kind === "VEHICLE") setModels((m) => [...m, x].sort((a, b) => `${a.name} ${a.variant}`.localeCompare(`${b.name} ${b.variant}`)));
+    else setItems((m) => [...m, x].sort((a, b) => a.name.localeCompare(b.name)));
+    const l = lines[line];
+    upd(line, {
+      ref: x._id,
+      unitCost: x.purchasePrice ? String(x.purchasePrice / 100) : l?.unitCost || "",
+      gstRate: x.nonGst ? 0 : (x.gstRate ?? l?.gstRate ?? 18),
+      serialText: "",
+    });
+    setAdded(`${kind === "VEHICLE" ? `Model ${x.name} ${x.variant}` : `Item ${x.name}`} added and chosen on line ${line + 1}`);
+    setAdding(null);
+  };
 
   useEffect(() => {
     api<any[]>("/api/suppliers").then((s) => {
@@ -229,6 +252,7 @@ export default function NewPurchasePage() {
                     aria-label={`Line ${i + 1} ${l.kind === "VEHICLE" ? "model" : "item"}`}
                     value={l.ref}
                     onChange={(e) => {
+                      if (e.target.value === NEW) return setAdding({ line: i, kind: l.kind });
                       const x = opts.find((o: any) => o._id === e.target.value);
                       upd(i, { ref: e.target.value, unitCost: x ? String((x.purchasePrice || 0) / 100) : l.unitCost, gstRate: x?.nonGst ? 0 : (x?.gstRate ?? l.gstRate), serialText: "" });
                     }}
@@ -239,7 +263,11 @@ export default function NewPurchasePage() {
                         {l.kind === "VEHICLE" ? `${o.name} ${o.variant}` : `${o.name} · ${CATEGORY_LABEL[o.category]}${o.partNo ? ` · ${o.partNo}` : ""}${o.nonGst ? " · without GST" : ""}`}
                       </option>
                     ))}
+                    <option value={NEW}>{l.kind === "VEHICLE" ? "➕ New model — not in the list" : "➕ New item — not in the list"}</option>
                   </select>
+                  <button type="button" id={`pu-new-${i}`} className="text-xs font-semibold text-brand-700 hover:underline" onClick={() => setAdding({ line: i, kind: l.kind })}>
+                    + {l.kind === "VEHICLE" ? "New model" : "New item"}
+                  </button>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Qty</Label>
@@ -329,6 +357,11 @@ export default function NewPurchasePage() {
         </CardContent>
       </Card>
 
+      {added && (
+        <Notice tone="success">
+          <span id="pu-added">{added}</span>
+        </Notice>
+      )}
       {error && <Notice>{error}</Notice>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => router.push("/purchases")}>
@@ -338,6 +371,13 @@ export default function NewPurchasePage() {
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} Save purchase & add to stock
         </Button>
       </div>
+      <ItemFormModal
+        open={adding?.kind === "ITEM"}
+        onClose={() => setAdding(null)}
+        onSaved={applyAdded}
+        initial={{ purchaseRupees: adding ? lines[adding.line]?.unitCost || "" : "" }}
+      />
+      <NewModelModal key={adding?.kind === "VEHICLE" ? `model-${adding.line}` : "model-closed"} open={adding?.kind === "VEHICLE"} onClose={() => setAdding(null)} onSaved={applyAdded} purchaseRupees={adding ? lines[adding.line]?.unitCost || "" : ""} />
     </div>
   );
 }
