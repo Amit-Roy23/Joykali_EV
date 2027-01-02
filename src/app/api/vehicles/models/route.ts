@@ -10,6 +10,7 @@ import { VehicleModelSchema } from "@/validators";
 import { rupeesToPaise } from "@/lib/money";
 import { logAudit } from "@/lib/audit";
 import mongoose from "mongoose";
+import { masterAddRight, notifyAddedFromPurchase } from "@/lib/masterFromPurchase";
 
 export async function GET(req: NextRequest) {
   try {
@@ -35,8 +36,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await connectToDatabase();
-    const auth = await authenticateAndAuthorize(req, "inventory.manage");
+    const auth = await authenticateAndAuthorize(req);
     if (auth.error) return auth.error;
+    // stock rights, or anyone entering a purchase (Admin / Business Head are then told)
+    const right = await masterAddRight(auth.user);
+    if (!right) return errorResponse("Not allowed", 403);
 
     const body = await req.json();
     const parseResult = VehicleModelSchema.safeParse(body);
@@ -46,12 +50,11 @@ export async function POST(req: NextRequest) {
 
     const data = parseResult.data;
 
-    const existing = await VehicleModel.findOne({
-      name: data.name.trim(),
-      variant: data.variant.trim(),
-    });
+    // same name and variant in any letter case is the same model
+    const exact = (x: string) => new RegExp(`^${x.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    const existing = await VehicleModel.findOne({ name: exact(data.name), variant: exact(data.variant) });
     if (existing) {
-      return errorResponse("A model with this name and variant already exists", 400);
+      return errorResponse(`${existing.name} ${existing.variant} already exists — choose it from the list`, 409);
     }
 
     let warranty: any;
@@ -86,6 +89,7 @@ export async function POST(req: NextRequest) {
       after: { name: model.name, variant: model.variant },
     });
 
+    if (right === "PURCHASE") await notifyAddedFromPurchase(auth.user, `model “${model.name} ${model.variant}”`, "/inventory/models");
     return jsonResponse(model, undefined, 201);
   } catch (error: any) {
     return errorResponse(error.message || "Failed to create vehicle model", 500);

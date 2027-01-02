@@ -199,7 +199,8 @@ export const NAV_GROUPS: NavGroup[] = [
 const EXTRA_ROUTES: Array<{ prefix: string; permission?: string | string[]; title: string }> = [
   { prefix: "/orders", permission: "order.view", title: "Orders" },
   { prefix: "/dispatch", permission: "dispatch.view", title: "Delivery Orders" },
-  { prefix: "/purchases/new", permission: "purchase.manage", title: "New Purchase" },
+  // the server lets both in (a store manager enters purchases for the warehouses they run)
+  { prefix: "/purchases/new", permission: ["purchase.manage", "purchase.create"], title: "New Purchase" },
   { prefix: "/change-password", title: "Change Password" },
   // the person a cash box is being handed to opens this before they have cashier rights
   { prefix: "/accounts/handover/accept", title: "Accept Cash Handover" },

@@ -82,7 +82,21 @@ export function RateHistory({ rows }: { rows: any[] }) {
 /* ------------------------------------------------------------------ */
 /* Add / edit item                                                     */
 /* ------------------------------------------------------------------ */
-export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean; item?: any; onClose: () => void; onSaved: () => void }) {
+export function ItemFormModal({
+  open,
+  item,
+  onClose,
+  onSaved,
+  initial,
+}: {
+  open: boolean;
+  item?: any;
+  onClose: () => void;
+  /** gets the new item when one is added */
+  onSaved: (created?: any) => void;
+  /** starting values for a new item (e.g. the purchase rate from a supplier's invoice) */
+  initial?: Partial<{ purchaseRupees: string; category: string }>;
+}) {
   const { can } = useSession();
   const editing = !!item?._id;
   const blank = { name: "", category: "SPARE_PART", brand: "", partNo: "", unit: "PCS", hsnCode: "871410", gstRate: 28, nonGst: false, purchaseRupees: "", sellingRupees: "", dealerRupees: "", serialTracked: false, minStock: "", description: "", isActive: true, compatibleModels: [] as string[], rateNote: "" };
@@ -114,7 +128,10 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
         compatibleModels: (item.compatibleModels || []).map((m: any) => String(m._id || m)),
         rateNote: "",
       });
-    } else setF(blank);
+    } else {
+      const cat = initial?.category && CATEGORY_HSN[initial.category] ? initial.category : blank.category;
+      setF({ ...blank, ...initial, category: cat, hsnCode: CATEGORY_HSN[cat].hsn, gstRate: CATEGORY_HSN[cat].gst, serialTracked: cat === "BATTERY" || cat === "CHARGER" });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item]);
   const canRates = !editing || can("price.manage");
@@ -124,9 +141,10 @@ export function ItemFormModal({ open, item, onClose, onSaved }: { open: boolean;
     setErr(null);
     try {
       const body = { ...f, gstRate: f.nonGst ? 0 : f.category === "BATTERY" ? 18 : Number(f.gstRate), purchaseRupees: Number(f.purchaseRupees || 0), sellingRupees: Number(f.sellingRupees || 0), dealerRupees: f.dealerRupees === "" ? null : Number(f.dealerRupees), minStock: Number(f.minStock || 0) };
-      if (editing) await api(`/api/items/${item._id}`, { method: "PUT", json: body });
-      else await api("/api/items", { method: "POST", json: body });
-      onSaved();
+      if (editing) {
+        await api(`/api/items/${item._id}`, { method: "PUT", json: body });
+        onSaved();
+      } else onSaved(await api<any>("/api/items", { method: "POST", json: body }));
     } catch (e: any) {
       setErr(e.message);
     } finally {

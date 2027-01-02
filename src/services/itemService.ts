@@ -295,7 +295,9 @@ export async function listItems(q: { category?: string; q?: string; active?: str
 export async function createItem(user: JWTPayload, input: ItemInput) {
   validItem(input);
   const name = input.name.trim();
-  if (await Item.findOne({ name, category: input.category })) throw new ItemError(`${name} already exists in ${CATEGORY_LABEL[input.category]}`, 409);
+  // same name in any letter case is the same item
+  const same = await Item.findOne({ name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), category: input.category }).select("name").lean();
+  if (same) throw new ItemError(`${(same as any).name} already exists in ${CATEGORY_LABEL[input.category]} — choose it from the list`, 409);
   const item = await Item.create({
     code: await generateItemCode(),
     name,
